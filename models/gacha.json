@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "Gacha pity",
+  "description": "One five-star drop with soft and hard pity. Each step is a pull.",
+  "clock": { "step": 1, "max_steps": 90, "timeout_outcome": "no_drop", "unit": "pull" },
+  "params": {
+    "base_rate": { "value": 0.006, "bounds": [0.003, 0.02] },
+    "ramp": { "value": 0.06, "bounds": [0.01, 0.1] },
+    "soft_pity": { "value": 74, "bounds": [50, 90] },
+    "hard_pity": { "value": 90, "locked": true }
+  },
+  "rules": [
+    {
+      "id": "pull",
+      "chance": "if(t >= hard_pity, 1, base_rate + max(0, t - soft_pity + 1) * ramp)",
+      "do": [{ "op": "end", "outcome": "drop" }]
+    }
+  ],
+  "metrics": { "pulls": { "agg": "last", "expr": "t" } },
+  "targets": [
+    { "id": "average_pulls", "metric": "pulls", "stat": "mean", "range": [60, 65] },
+    { "id": "always_drops", "outcome": "no_drop", "range": [null, 0.001] }
+  ]
+}

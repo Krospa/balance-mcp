@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "name": "Wave survival",
+  "description": "A roguelite survivor. Crowd size, area damage and contact damage stand in for movement and positioning.",
+  "clock": { "step": 1, "max_steps": 900, "timeout_outcome": "win", "unit": "s" },
+  "params": {
+    "base_dps": { "value": 15, "bounds": [10, 60] },
+    "targets_hit": { "value": 4, "bounds": [1, 12] },
+    "crowd_cap": { "value": 12, "bounds": [4, 40] },
+    "contact": { "value": 0.024, "bounds": [0.001, 0.2] },
+    "base_regen": { "value": 1, "bounds": [0, 5] },
+    "base_hp": { "value": 100, "bounds": [50, 200], "locked": true }
+  },
+  "tables": {
+    "wave": [
+      {
+        "from": 0,
+        "hp": { "value": 30, "bounds": [10, 60] },
+        "dps": { "value": 4, "bounds": [1, 10] },
+        "rate": { "value": 1.2, "bounds": [0.5, 3] }
+      },
+      {
+        "from": 180,
+        "hp": { "value": 85, "bounds": [30, 150] },
+        "dps": { "value": 9.5, "bounds": [2, 20] },
+        "rate": { "value": 2.4, "bounds": [1, 5] }
+      },
+      {
+        "from": 420,
+        "hp": { "value": 220, "bounds": [60, 400] },
+        "dps": { "value": 18, "bounds": [3, 40] },
+        "rate": { "value": 3.5, "bounds": [1, 6] }
+      }
+    ]
+  },
+  "stats": {
+    "damage": "base_dps",
+    "area": "targets_hit",
+    "max_hp": "base_hp",
+    "regen": "base_regen",
+    "armor": 0
+  },
+  "state": { "hp": "max_hp", "enemies": 0 },
+  "derived": { "dps": "damage * area" },
+  "items": {
+    "attack_speed": {
+      "weight": 10,
+      "max_stacks": 5,
+      "effects": [{ "stat": "damage", "mode": "percent", "value": { "value": 0.15, "bounds": [0.05, 0.3] } }]
+    },
+    "crit_synergy": {
+      "weight": 3,
+      "max_stacks": 2,
+      "effects": [{ "stat": "damage", "mode": "multiply", "value": { "value": 1.4, "bounds": [1.05, 1.6] } }]
+    },
+    "blast_radius": {
+      "weight": 6,
+      "max_stacks": 4,
+      "effects": [{ "stat": "area", "mode": "flat", "value": { "value": 1, "bounds": [0.25, 2] } }]
+    },
+    "vitality": {
+      "weight": 8,
+      "max_stacks": 5,
+      "effects": [{ "stat": "max_hp", "mode": "percent", "value": { "value": 0.2, "bounds": [0.05, 0.4] } }]
+    },
+    "regeneration": {
+      "weight": 8,
+      "max_stacks": 5,
+      "effects": [{ "stat": "regen", "mode": "flat", "value": { "value": 1, "bounds": [0.2, 3] } }]
+    },
+    "plating": {
+      "weight": 6,
+      "max_stacks": 4,
+      "effects": [{ "stat": "armor", "mode": "flat", "value": { "value": 0.1, "bounds": [0.02, 0.15] } }]
+    }
+  },
+  "rules": [
+    { "id": "spawn", "do": [{ "op": "add", "target": "enemies", "value": "wave.rate" }] },
+    {
+      "id": "kill",
+      "do": [
+        {
+          "op": "set",
+          "target": "enemies",
+          "value": "max(0, enemies - min(dps, damage * enemies) / wave.hp)"
+        }
+      ]
+    },
+    {
+      "id": "hurt",
+      "do": [
+        {
+          "op": "add",
+          "target": "hp",
+          "value": "regen - min(enemies, crowd_cap) * wave.dps * contact * (1 - armor)"
+        }
+      ]
+    },
+    { "id": "cap", "when": "hp > max_hp", "do": [{ "op": "set", "target": "hp", "value": "max_hp" }] },
+    { "id": "death", "when": "hp <= 0", "do": [{ "op": "end", "outcome": "loss" }] },
+    { "id": "level_up", "every": 45, "do": [{ "op": "offer", "count": 3 }] }
+  ],
+  "policies": {
+    "random": {},
+    "greedy_dps": { "maximize": "dps" },
+    "greedy_survival": { "maximize": "max_hp * (1 + regen) / (1 - armor)" }
+  },
+  "metrics": { "survival": { "agg": "last", "expr": "t" }, "peak_dps": { "agg": "max", "expr": "dps" } },
+  "targets": [
+    { "id": "win_rate", "outcome": "win", "range": [0.2, 0.35] },
+    { "id": "dps_spread", "metric": "peak_dps", "stat": "p99/p50", "range": [null, 2.5] }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "name": "Turn-based duel",
+  "description": "Two fighters trade blows until one falls. A crit deals double damage. Each step is a round.",
+  "clock": { "step": 1, "max_steps": 100, "timeout_outcome": "draw", "unit": "round" },
+  "params": {
+    "hp": { "value": 100, "locked": true },
+    "knight_attack": { "value": 12, "bounds": [8, 20] },
+    "knight_crit": { "value": 0.25, "bounds": [0, 0.6] },
+    "ogre_attack": { "value": 15, "bounds": [8, 20] },
+    "ogre_crit": { "value": 0.05, "bounds": [0, 0.6] }
+  },
+  "state": { "knight_hp": "hp", "ogre_hp": "hp" },
+  "rules": [
+    { "id": "knight_hits", "do": [{ "op": "add", "target": "ogre_hp", "value": "-knight_attack" }] },
+    {
+      "id": "knight_crits",
+      "chance": "knight_crit",
+      "do": [{ "op": "add", "target": "ogre_hp", "value": "-knight_attack" }]
+    },
+    { "id": "ogre_falls", "when": "ogre_hp <= 0", "do": [{ "op": "end", "outcome": "knight_wins" }] },
+    { "id": "ogre_hits", "do": [{ "op": "add", "target": "knight_hp", "value": "-ogre_attack" }] },
+    {
+      "id": "ogre_crits",
+      "chance": "ogre_crit",
+      "do": [{ "op": "add", "target": "knight_hp", "value": "-ogre_attack" }]
+    },
+    { "id": "knight_falls", "when": "knight_hp <= 0", "do": [{ "op": "end", "outcome": "ogre_wins" }] }
+  ],
+  "metrics": { "rounds": { "agg": "last", "expr": "t" } },
+  "targets": [
+    { "id": "fair_fight", "outcome": "knight_wins", "range": [0.4, 0.6] },
+    { "id": "length", "metric": "rounds", "stat": "p50", "range": [5, 9] }
+  ]
+}

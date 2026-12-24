@@ -1,31 +1,37 @@
 //! The MCP server.
 
+mod args;
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use self::args::{
+    ApplyArgs, ImpactArgs, InspectArgs, ModelArgs, PatchArgs, PoliciesArgs, Receipt, RunArgs,
+    SensitivityArgs, SuggestArgs, Validation,
+};
+use crate::files::Folder;
 use anyhow::{Context, Result};
 use balance_mcp_core::{
-    Applied, Change, Comparison, Description, Issue, Limits, Model, Report, Settings, Trace,
-    inspect, patch, simulate,
+    Comparison, Description, ItemImpacts, Limits, Model, PolicyTable, Report, Sensitivity,
+    Settings, Suggestions, Trace, compare_policies, inspect, item_impact, patch, sensitivity,
+    suggest_patch,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{Json, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
-use crate::files::Folder;
 
 const FORMAT_GUIDE: &str = include_str!("model_format.md");
 
 const INSTRUCTIONS: &str = "\
 Simulates game balance models: JSON files that describe a game's rules and numbers. \
 Usual loop: describe_model to see targets and tunable numbers, run_sim to see which targets fail, \
-inspect_run to understand an odd run, test_patch to try changes in memory, \
+inspect_run to understand an odd run, item_impact and sensitivity to find causes, \
+test_patch to try changes in memory or suggest_patch to search for the smallest fix, \
 then apply_patch once the user agrees (only offered if the server may write). \
 Prefer the smallest change that meets the targets, and confirm it with a different seed. \
+Use compare_policies to see whether one strategy dominates; targets alone do not show it. \
 To write a new model, read model_format first, then check the file with validate_model. \
 Bots are not players: results compare versions of the numbers, not real win rates.";
 
@@ -33,6 +39,12 @@ Bots are not players: results compare versions of the numbers, not real win rate
 const LIMITS: Limits = Limits {
     max_runs: 200_000,
     max_time: Duration::from_secs(20),
+};
+
+/// Caps for tools that simulate many variants of a model.
+const ANALYSIS_LIMITS: Limits = Limits {
+    max_runs: 200_000,
+    max_time: Duration::from_secs(45),
 };
 
 /// Serves until the client disconnects.
@@ -63,103 +75,7 @@ struct Server {
     tools: ToolRouter<Self>,
 }
 
-/// Where the model is.
-#[derive(Debug, Deserialize, JsonSchema)]
-struct ModelArgs {
-    /// Path of the model file, relative to the served folder.
-    model: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-struct RunArgs {
-    /// Path of the model file, relative to the served folder.
-    model: String,
-    #[serde(flatten)]
-    settings: SettingsArgs,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-struct SettingsArgs {
-    /// Number of runs, up to 200000. Default 5000.
-    #[serde(default)]
-    runs: Option<u32>,
-    /// Seed; the same seed gives the same result. Default 42.
-    #[serde(default)]
-    seed: Option<u64>,
-    /// Bot policy. Defaults to the model's first.
-    #[serde(default)]
-    policy: Option<String>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-struct PatchArgs {
-    /// Path of the model file, relative to the served folder.
-    model: String,
-    /// New values for tunable numbers. All are applied, or none.
-    changes: Vec<Change>,
-    #[serde(flatten)]
-    settings: SettingsArgs,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-struct InspectArgs {
-    /// Path of the model file, relative to the served folder.
-    model: String,
-    /// Run ID, for example one from `highest_runs` in a report.
-    run: u64,
-    /// Seed of the report that the run ID came from. Default 42.
-    #[serde(default)]
-    seed: Option<u64>,
-    /// Policy of the report that the run ID came from.
-    #[serde(default)]
-    policy: Option<String>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-struct ApplyArgs {
-    /// Path of the model file, relative to the served folder.
-    model: String,
-    /// `model_hash` from the test_patch result. Guards against overwriting newer edits.
-    model_hash: String,
-    /// New values for tunable numbers. All are applied, or none.
-    changes: Vec<Change>,
-}
-
-/// Result of checking a model file.
-#[derive(Debug, Serialize, JsonSchema)]
-struct Validation {
-    /// Whether the model can be simulated.
-    valid: bool,
-    /// Hash of a valid model.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    model_hash: Option<String>,
-    /// Every problem found.
-    issues: Vec<Issue>,
-}
-
-/// Result of writing a patch.
-#[derive(Debug, Serialize, JsonSchema)]
-struct Receipt {
-    /// Hash of the model after the patch.
-    model_hash: String,
-    /// The changes that were written.
-    changes: Vec<Applied>,
-    /// Name of the backup of the old version, next to the model.
-    backup: String,
-}
-
 type Answer<T> = Result<Json<T>, String>;
-
-impl SettingsArgs {
-    fn resolve(self) -> Settings {
-        let default = Settings::default();
-        Settings {
-            runs: self.runs.map_or(default.runs, |runs| runs as usize),
-            seed: self.seed.unwrap_or(default.seed),
-            policy: self.policy,
-        }
-    }
-}
 
 impl Server {
     fn new(folder: Folder, allow_write: bool) -> Self {
@@ -238,8 +154,7 @@ impl Server {
     async fn run_sim(&self, Parameters(args): Parameters<RunArgs>) -> Answer<Report> {
         self.work(move |folder| {
             let model = Model::from_json(&folder.read(&args.model)?)?;
-            let batch = simulate(&model, &args.settings.resolve(), &LIMITS)?;
-            Ok(Report::new(&model, &batch))
+            Ok(Report::run(&model, &args.settings.resolve(), &LIMITS)?)
         })
         .await
     }
@@ -269,6 +184,87 @@ impl Server {
             let model = Model::from_json(&folder.read(&args.model)?)?;
             let seed = args.seed.unwrap_or(Settings::default().seed);
             Ok(inspect(&model, seed, args.run, args.policy.as_deref())?)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Plays the model with every bot policy. A large gap means that one strategy dominates.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn compare_policies(
+        &self,
+        Parameters(args): Parameters<PoliciesArgs>,
+    ) -> Answer<PolicyTable> {
+        self.work(move |folder| {
+            let model = Model::from_json(&folder.read(&args.model)?)?;
+            let default = Settings::default();
+            let runs = args.runs.map_or(default.runs, |runs| runs as usize);
+            let seed = args.seed.unwrap_or(default.seed);
+            Ok(compare_policies(&model, runs, seed, &ANALYSIS_LIMITS)?)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Measures what each item is worth by replaying the same runs with it banned. Below 0, taking the item lowers the measure compared with what it displaces.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn item_impact(&self, Parameters(args): Parameters<ImpactArgs>) -> Answer<ItemImpacts> {
+        self.work(move |folder| {
+            let model = Model::from_json(&folder.read(&args.model)?)?;
+            let settings = args.settings.resolve();
+            let measure = args.measure.as_deref();
+            Ok(item_impact(&model, measure, &settings, &ANALYSIS_LIMITS)?)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Nudges every tunable number and ranks them by their effect on one target.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn sensitivity(
+        &self,
+        Parameters(args): Parameters<SensitivityArgs>,
+    ) -> Answer<Sensitivity> {
+        self.work(move |folder| {
+            let text = folder.read(&args.model)?;
+            let settings = args.settings.resolve();
+            let target = args.target.as_deref();
+            Ok(sensitivity(
+                &text,
+                target,
+                &args.only,
+                &settings,
+                &ANALYSIS_LIMITS,
+            )?)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Searches for the smallest changes that meet every target and confirms them on a new seed. Can take up to 45 seconds. The file is not changed.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn suggest_patch(
+        &self,
+        Parameters(args): Parameters<SuggestArgs>,
+    ) -> Answer<Suggestions> {
+        self.work(move |folder| {
+            let text = folder.read(&args.model)?;
+            let settings = args.settings.resolve();
+            let max_changes = usize::from(args.max_changes.unwrap_or(2));
+            if !(1..=3).contains(&max_changes) {
+                anyhow::bail!("max_changes must be from 1 to 3");
+            }
+            Ok(suggest_patch(
+                &text,
+                &args.only,
+                max_changes,
+                &settings,
+                &ANALYSIS_LIMITS,
+            )?)
         })
         .await
     }

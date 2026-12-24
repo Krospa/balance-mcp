@@ -1,0 +1,497 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Lets editors find the schema. Ignored by the simulator.",
+      "default": null
+    },
+    "schema_version": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 1,
+      "description": "Version of the file format.",
+      "maximum": 1
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Display name."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the model represents."
+    },
+    "clock": {
+      "$ref": "#/$defs/ClockFile",
+      "description": "Length and end of a run."
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Number"
+      },
+      "description": "Named constants."
+    },
+    "tables": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Number"
+          }
+        }
+      },
+      "description": "Values that change over time. Read a cell as `table.column`."
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Expression"
+      },
+      "description": "Values that items modify."
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Expression"
+      },
+      "description": "Values that rules change, with their starting value."
+    },
+    "derived": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Expression"
+      },
+      "description": "Shorthand expressions, kept up to date."
+    },
+    "items": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ItemFile"
+      },
+      "description": "Things the bot can pick from an offer."
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RuleFile"
+      },
+      "description": "What happens each step, from top to bottom."
+    },
+    "policies": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/PolicyFile"
+      },
+      "description": "How the bot picks. The first is the default."
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/MetricFile"
+      },
+      "description": "One number per run."
+    },
+    "targets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TargetFile"
+      },
+      "description": "Design goals."
+    }
+  },
+  "required": [
+    "schema_version",
+    "clock",
+    "rules"
+  ],
+  "title": "balance-mcp model",
+  "description": "A game balance model.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ClockFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "number",
+          "format": "double",
+          "description": "Length of a step in time units."
+        },
+        "max_steps": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Longest possible run."
+        },
+        "timeout_outcome": {
+          "type": "string",
+          "description": "Outcome if no rule ends the run."
+        },
+        "unit": {
+          "type": "string",
+          "description": "Name of the time unit.",
+          "default": ""
+        }
+      },
+      "required": [
+        "step",
+        "max_steps",
+        "timeout_outcome"
+      ]
+    },
+    "Number": {
+      "description": "A fixed number, or a tunable one with its bounds.",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/TunableNumber"
+        }
+      ]
+    },
+    "TunableNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number",
+          "format": "double",
+          "description": "Current value."
+        },
+        "bounds": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Lowest and highest allowed value."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Refuse patches.",
+          "default": false
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "description": "A number that may be tuned."
+    },
+    "Expression": {
+      "description": "An expression such as \"damage * 2\", or a number.",
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "ItemFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weight": {
+          "$ref": "#/$defs/Number",
+          "description": "How often it is offered, relative to other items."
+        },
+        "max_stacks": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EffectFile"
+          }
+        }
+      },
+      "required": [
+        "weight",
+        "max_stacks",
+        "effects"
+      ]
+    },
+    "EffectFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stat": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "value": {
+          "$ref": "#/$defs/Number"
+        }
+      },
+      "required": [
+        "stat",
+        "mode",
+        "value"
+      ]
+    },
+    "Mode": {
+      "type": "string",
+      "enum": [
+        "flat",
+        "percent",
+        "multiply"
+      ],
+      "description": "How an item changes a stat."
+    },
+    "RuleFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "every": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Run only on every Nth step."
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expression"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Run only if this is not 0."
+        },
+        "chance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expression"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Then run with this probability."
+        },
+        "do": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActionFile"
+          },
+          "description": "What the rule does, in order."
+        }
+      },
+      "required": [
+        "id",
+        "do"
+      ]
+    },
+    "ActionFile": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "set"
+            },
+            "target": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "required": [
+            "op",
+            "target",
+            "value"
+          ],
+          "description": "Set a state value."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "add"
+            },
+            "target": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "required": [
+            "op",
+            "target",
+            "value"
+          ],
+          "description": "Add to a state value."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "offer"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "op",
+            "count"
+          ],
+          "description": "Offer different items, of which the bot takes one."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "end"
+            },
+            "outcome": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "outcome"
+          ],
+          "description": "End the run."
+        }
+      ]
+    },
+    "PolicyFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maximize": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expression"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pick the option that makes this highest. Random if left out."
+        }
+      }
+    },
+    "MetricFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agg": {
+          "$ref": "#/$defs/Aggregate"
+        },
+        "expr": {
+          "$ref": "#/$defs/Expression"
+        }
+      },
+      "required": [
+        "agg",
+        "expr"
+      ]
+    },
+    "Aggregate": {
+      "type": "string",
+      "enum": [
+        "last",
+        "max",
+        "min",
+        "sum",
+        "mean"
+      ],
+      "description": "How a metric turns per-step values into one number per run."
+    },
+    "TargetFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Measure the share of runs with this outcome."
+        },
+        "metric": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Measure this metric; needs `stat`."
+        },
+        "item_impact": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Measure how much each item changes the mean of this metric. Every item\nmust be within the range."
+        },
+        "stat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`mean`, a percentile such as `p50`, or a ratio such as `p99/p50`."
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Lowest and highest acceptable value; `null` for no limit."
+        }
+      },
+      "required": [
+        "id",
+        "range"
+      ]
+    }
+  }
+}

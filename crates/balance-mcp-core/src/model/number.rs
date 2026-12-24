@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Deserializer, MapAccess, Visitor};
@@ -41,13 +42,31 @@ impl Number {
     }
 }
 
-#[derive(Deserialize)]
+/// A number that may be tuned.
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "TunableNumber")]
 struct Tunable {
+    /// Current value.
     value: f64,
+    /// Lowest and highest allowed value.
     bounds: Option<[f64; 2]>,
+    /// Refuse patches.
     #[serde(default)]
     locked: bool,
+}
+
+impl JsonSchema for Number {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Number".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A fixed number, or a tunable one with its bounds.",
+            "anyOf": [{ "type": "number" }, generator.subschema_for::<Tunable>()]
+        })
+    }
 }
 
 impl<'de> Deserialize<'de> for Number {

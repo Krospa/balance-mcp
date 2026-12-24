@@ -77,8 +77,21 @@ impl Compiler<'_> {
     }
 
     fn measure(&self, target: &TargetFile) -> Result<Measure, (&'static str, String)> {
-        match (&target.outcome, &target.metric, &target.stat) {
-            (Some(name), None, None) => self
+        let metric = |field, name: &String| {
+            let metrics = &self.file.metrics;
+            metrics.get_index_of(name).ok_or_else(|| {
+                let known = metrics.keys().map(String::as_str);
+                (field, unknown("metric", name, known))
+            })
+        };
+        let kinds = (
+            &target.outcome,
+            &target.metric,
+            &target.stat,
+            &target.item_impact,
+        );
+        match kinds {
+            (Some(name), None, None, None) => self
                 .outcomes
                 .iter()
                 .position(|o| o == name)
@@ -87,19 +100,19 @@ impl Compiler<'_> {
                     let known = self.outcomes.iter().map(String::as_str);
                     ("/outcome", unknown("outcome", name, known))
                 }),
-            (None, Some(name), Some(stat)) => {
-                let metrics = &self.file.metrics;
-                let index = metrics.get_index_of(name).ok_or_else(|| {
-                    let known = metrics.keys().map(String::as_str);
-                    ("/metric", unknown("metric", name, known))
-                })?;
+            (None, None, None, Some(name)) => metric("/item_impact", name).map(Measure::ItemImpact),
+            (None, Some(name), Some(stat), None) => {
+                let index = metric("/metric", name)?;
                 let quantity = Quantity::parse(stat).ok_or_else(|| {
                     let message = format!("'{stat}' is not 'mean', a percentile such as 'p50', or a ratio such as 'p99/p50'");
                     ("/stat", message)
                 })?;
                 Ok(Measure::Metric(index, quantity))
             }
-            _ => Err(("", "needs either 'outcome', or 'metric' and 'stat'".into())),
+            _ => Err((
+                "",
+                "needs 'outcome', or 'metric' and 'stat', or 'item_impact'".into(),
+            )),
         }
     }
 }

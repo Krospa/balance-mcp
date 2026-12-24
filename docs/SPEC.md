@@ -1,6 +1,6 @@
 # balance-mcp: Architecture Specification v2 (draft)
 
-Status: approved 2026-12-24. Milestones 1 and 2 are implemented.
+Status: approved 2026-12-24. Milestones 1 to 3 are implemented.
 
 ## 1. What it is
 
@@ -59,7 +59,7 @@ A plain number is fixed. To make it tunable, write it as an object:
 | `rules` | Ordered list: `every`, `when`, `chance`, then `do` |
 | `policies` | How the bot chooses from an offer |
 | `metrics` | What to measure: an expression with `last`, `max`, `min`, `sum` or `mean` |
-| `targets` | Design goals: an `outcome` share, or a `metric` with `stat` `mean`, `p50` or `p99/p50` |
+| `targets` | Design goals: an `outcome` share, or a `metric` with `stat` `mean`, `p50` or `p99/p50`, or `item_impact` on either |
 
 ### 3.2 Example (shortened wave-survival model)
 
@@ -68,17 +68,17 @@ A plain number is fixed. To make it tunable, write it as an object:
   "schema_version": 1,
   "clock": { "step": 1, "max_steps": 900, "timeout_outcome": "win", "unit": "s" },
   "params": {
-    "base_dps":    { "value": 15, "bounds": [10, 60] },
+    "base_dps":    { "value": 25, "bounds": [10, 60] },
     "targets_hit": { "value": 4, "bounds": [1, 12] },
     "crowd_cap":   { "value": 12, "bounds": [4, 40] },
-    "contact":     { "value": 0.024, "bounds": [0.001, 0.2] },
+    "contact":     { "value": 0.021, "bounds": [0.001, 0.2] },
     "base_hp":     { "value": 100, "bounds": [50, 200], "locked": true }
   },
   "tables": {
     "wave": [
-      { "from": 0,   "hp": 30,  "dps": 4,   "rate": 1.2 },
-      { "from": 180, "hp": 85,  "dps": 9.5, "rate": 2.4 },
-      { "from": 420, "hp": 220, "dps": 18,  "rate": 3.5 }
+      { "from": 0,   "hp": 15, "dps": 4,   "rate": 1.2 },
+      { "from": 180, "hp": 60, "dps": 9.5, "rate": 2.4 },
+      { "from": 420, "hp": 90, "dps": 18,  "rate": 3.5 }
     ]
   },
   "stats":   { "damage": "base_dps", "area": "targets_hit", "max_hp": "base_hp", "regen": "1", "armor": "0" },
@@ -88,7 +88,7 @@ A plain number is fixed. To make it tunable, write it as an object:
     "crit_synergy": { "weight": 3, "max_stacks": 2,
       "effects": [{ "stat": "damage", "mode": "multiply", "value": { "value": 1.4, "bounds": [1.05, 1.6] } }] },
     "regeneration": { "weight": 8, "max_stacks": 5,
-      "effects": [{ "stat": "regen", "mode": "flat", "value": { "value": 1, "bounds": [0.2, 3] } }] }
+      "effects": [{ "stat": "regen", "mode": "flat", "value": { "value": 0.6, "bounds": [0.2, 3] } }] }
   },
   "rules": [
     { "id": "spawn", "do": [{ "op": "add", "target": "enemies", "value": "wave.rate" }] },
@@ -140,7 +140,7 @@ A throwaway Python interpreter for this format, with no genre-specific code, ran
 | Turn-based duel with crits | Plausible 45/55 split over 10,000 runs |
 | Wave survival (full version of 3.2, six items) | 25.7% wins over 1,500 runs with the random bot; inside the 20-35% target |
 
-This shows that the format can express these games. It says nothing about Rust performance. Idle economies, deckbuilders and multi-actor battles are not yet tested; the last two may need entity lists (section 10).
+This shows that the format can express these games. It says nothing about Rust performance. Milestone 3 added an idle economy, also without new code. Deckbuilders and multi-actor battles are not yet tested and may need entity lists (section 10).
 
 The original example data could not reach its target under the simplest single-target reading: wave 3 spawns 770 HP of enemies per second against at most 51 DPS. Hence `targets_hit` and defensive items here.
 
@@ -182,7 +182,9 @@ Minimum Rust: 1.88 for core and CLI/MCP (`rmcp`), 1.95 for the GUI (`eframe`).
 - **Outcomes** with 95% Wilson intervals; **metrics** with mean, P10, P50, P90, P99; **share of runs still going** in at most 20 points.
 - **Targets.** `PASS` if the whole interval is inside the range, `FAIL` if it is fully outside, otherwise `INCONCLUSIVE` with a suggested run count.
 - **Item impact by paired ablation.** Replay the same seeds with the item banned and average the difference. This includes opportunity cost: what the bot takes instead.
-- **Sensitivity.** Nudge each tunable value and rank by effect on a target.
+- **Sensitivity.** Nudge each tunable value by 5% of its bounds' width to both sides and rank by effect on a target.
+- **Policy comparison.** Play the model with every policy. Targets are judged for one policy, so they can pass while one strategy wins almost always and another never.
+- **Patch search.** Try each number at five distances to both sides, refine the ones that work to the nearest working value, and combine up to three numbers if none works alone. Results are confirmed on a seed that the search did not use.
 - **Outliers.** Run IDs at both extremes of a metric, ready for `inspect_run`.
 
 Why not the original item measure? Runs that last longer collect more items, so every item looks strong. Prototype, survivor model, 1,500 runs, effect on survival in seconds:
@@ -196,7 +198,7 @@ Why not the original item measure? Runs that last longer collect more items, so 
 | regeneration | +348 | +236 ± 13 |
 | plating | +227 | +37 ± 13 |
 
-The original measure calls all six strong. Ablation shows that four are worse than what they displace, and that regeneration dominates.
+These numbers are from the sample as it was in milestone 1. The original measure calls all six strong. Ablation shows that four are worse than what they displace, and that regeneration dominates. Policy comparison later confirmed it: the survival bot won 98% of runs and the damage bot none, because damage hardly thinned a crowd that was always at its cap. Milestone 3 retuned the sample so that both win 97 to 99% and random picks 24%.
 
 ## 7. MCP server
 
@@ -210,12 +212,11 @@ The original measure calls all six strong. Ablation shows that four are worse th
 | `run_sim` | Compact report: outcomes, targets, violations, outliers |
 | `test_patch` | Before/after on paired seeds, in memory only |
 | `inspect_run` | Timeline of one run: choices, table changes, sampled state |
+| `compare_policies` | Every policy side by side |
 | `item_impact` | Ablation table |
 | `sensitivity` | Which values move a target most |
 | `suggest_patch` | Bounded search for the smallest change that meets the targets |
 | `apply_patch` | Writes a patch; available only with `--allow-write` |
-
-`item_impact`, `sensitivity` and `suggest_patch` follow in milestone 3; the rest are implemented.
 
 **Patch**
 
@@ -230,7 +231,7 @@ The path names the tunable; the server updates its inner `value`. A patch is all
 - `apply_patch` requires the `model_hash` from an earlier result, so it cannot overwrite someone's newer edit.
 - Only `.json` files up to 4 MB are read. A missing file and one outside `--root` give the same message.
 - Writes go to a temporary file and then rename. The old version is kept as `<name>.<hash>.bak`; backups are never overwritten. Only the changed numbers differ in the file, so diffs stay small.
-- One call may use up to 200,000 runs and 20 seconds per simulation.
+- One call may use up to 200,000 runs and 20 seconds; the four analysis tools may use 45 seconds.
 - Agents cannot change bounds, locks, rules or targets. Those are the designer's.
 
 **Agent ergonomics**
@@ -246,11 +247,15 @@ balance-mcp init --template survivor          # start from a sample model
 balance-mcp validate model.json
 balance-mcp run model.json --runs 5000 --seed 42 --json
 balance-mcp diff old.json new.json            # paired comparison
-balance-mcp inspect model.json --seed 42 --run 1337
+balance-mcp policies model.json               # every bot policy
+balance-mcp items model.json                  # item impact
+balance-mcp sensitivity model.json
+balance-mcp suggest model.json                # smallest patch that meets all targets
+balance-mcp schema                            # JSON Schema for editors
 balance-mcp serve --root . [--allow-write]
 ```
 
-Exit codes for `run`: 0 all targets pass, 1 a target failed, 2 invalid input, 3 inconclusive. A balance regression can therefore fail a game's CI.
+Exit codes for `run` and `diff`: 0 all targets pass, 1 a target failed, 2 invalid input, 3 inconclusive. A balance regression can therefore fail a game's CI.
 
 ## 9. Milestones
 

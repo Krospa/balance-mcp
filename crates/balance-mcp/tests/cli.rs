@@ -45,3 +45,53 @@ fn json_goes_to_stdout_alone() {
     assert_eq!(report["verdict"], "PASS");
     assert!(!output.stderr.is_empty());
 }
+
+#[test]
+fn every_template_is_a_working_model() {
+    let folder = tempfile::tempdir().unwrap();
+    for template in ["survivor", "gacha", "duel", "idle"] {
+        let path = folder.path().join(format!("{template}.json"));
+        let path = path.to_str().unwrap();
+        let init = ["init", path, "--template", template];
+        assert_eq!(run(&init).status.code(), Some(0));
+        assert_eq!(run(&["validate", path]).status.code(), Some(0));
+        // A second init must not overwrite the designer's work.
+        let again = run(&init);
+        assert_eq!(again.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&again.stderr).contains("already exists"));
+    }
+}
+
+#[test]
+fn analysis_commands_print_text_and_json() {
+    let commands: [&[&str]; 5] = [
+        &["items", "models/survivor.json"],
+        &["policies", "models/survivor.json"],
+        &["sensitivity", "models/survivor.json", "--only", "/params"],
+        &["suggest", "models/duel.json"],
+        &["diff", "models/duel.json", "models/duel.json"],
+    ];
+    for command in commands {
+        let mut args = command.to_vec();
+        // The duel needs more runs than this to decide, so `diff` exits with 3.
+        args.extend([
+            "--runs",
+            if command[0] == "suggest" {
+                "5000"
+            } else {
+                "100"
+            },
+        ]);
+        let expected = if command[0] == "diff" { 3 } else { 0 };
+        let text = run(&args);
+        let stderr = String::from_utf8_lossy(&text.stderr);
+        assert_eq!(text.status.code(), Some(expected), "{args:?}: {stderr}");
+        assert!(!text.stdout.is_empty());
+        args.push("--json");
+        let json = run(&args).stdout;
+        assert!(
+            serde_json::from_slice::<serde_json::Value>(&json).is_ok(),
+            "{args:?}"
+        );
+    }
+}

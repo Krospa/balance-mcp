@@ -65,6 +65,10 @@ fn summary(model: &Model, target: &Target) -> TargetSummary {
         Measure::OutcomeShare(i) => {
             format!("share of '{}'", model.outcomes().nth(i).unwrap_or_default())
         }
+        Measure::ItemImpact(i) => {
+            let name = model.metrics().nth(i).unwrap_or_default();
+            format!("effect of every item on mean {name}")
+        }
         Measure::Metric(i, quantity) => {
             let name = model.metrics().nth(i).unwrap_or_default();
             match quantity {

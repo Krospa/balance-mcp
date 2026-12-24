@@ -3,14 +3,15 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{Report, TargetReport, bounds, round};
-use crate::analysis::{Interval, Verdict, paired_difference};
-use crate::engine::{Batch, Limits, Settings, SimError, simulate};
+use crate::analysis::{Interval, Sample, Verdict, paired_difference};
+use crate::engine::{Batch, Budget, Limits, Settings, SimError};
+use crate::model::Model;
 use crate::patch::{Applied, Patched};
 
 /// Effect of a patch, measured on the same seeds before and after.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Comparison {
-    /// Hash of the model as it is on disk. Needed to apply the patch.
+    /// Hash of the model before the change. Needed to apply a patch.
     pub model_hash: String,
     /// Seed of both batches.
     pub seed: u64,
@@ -18,7 +19,7 @@ pub struct Comparison {
     pub runs: usize,
     /// Policy the bot followed.
     pub policy: String,
-    /// The changes that were tested.
+    /// The changes that were tested. Empty when two files are compared.
     pub changes: Vec<Applied>,
     /// Overall verdict before the patch.
     pub verdict_before: Option<Verdict>,
@@ -37,7 +38,7 @@ pub struct Comparison {
 pub struct TargetChange {
     /// Name from the model file.
     pub id: String,
-    /// The acceptable range.
+    /// The acceptable range after the change.
     pub range: [Option<f64>; 2],
     /// Result before the patch.
     pub before: TargetValue,
@@ -75,49 +76,77 @@ impl Comparison {
     /// Simulates both versions of a patched model.
     ///
     /// # Errors
-    /// Fails if either simulation fails. The time limit applies to each.
+    /// Fails if a simulation fails. The time limit covers all of them.
     pub fn new(patched: &Patched, settings: &Settings, limits: &Limits) -> Result<Self, SimError> {
-        let old = simulate(&patched.before, settings, limits)?;
-        let new = simulate(&patched.after, settings, limits)?;
-        let before = Report::new(&patched.before, &old);
-        let after = Report::new(&patched.after, &new);
-        // A patch changes numbers only, so both models have the same outcomes,
-        // metrics and targets in the same order.
+        let models = (&patched.before, &patched.after);
+        Self::within(models, &patched.changes, settings, &Budget::new(limits))
+    }
+
+    /// Simulates two versions of a model that may differ in any way. Targets,
+    /// outcomes and metrics are matched by name; those found in only one version
+    /// are left out.
+    ///
+    /// # Errors
+    /// Fails if a simulation fails. The time limit covers all of them.
+    pub fn of_models(
+        before: &Model,
+        after: &Model,
+        settings: &Settings,
+        limits: &Limits,
+    ) -> Result<Self, SimError> {
+        Self::within((before, after), &[], settings, &Budget::new(limits))
+    }
+
+    pub(crate) fn within(
+        (old_model, new_model): (&Model, &Model),
+        changes: &[Applied],
+        settings: &Settings,
+        budget: &Budget,
+    ) -> Result<Self, SimError> {
+        let old_sample = Sample::take(old_model, settings, budget)?;
+        let new_sample = Sample::take(new_model, settings, budget)?;
+        let before = Report::new(old_model, &old_sample);
+        let after = Report::new(new_model, &new_sample);
+        let (old, new) = (&old_sample.batch, &new_sample.batch);
         let share = |batch: &Batch, outcome: usize| -> Vec<f64> {
             let hit = |o: &u32| f64::from(u8::from(*o as usize == outcome));
             batch.outcomes.iter().map(hit).collect()
         };
-        let outcomes = before.outcomes.iter().zip(&after.outcomes).enumerate();
-        let metrics = before.metrics.iter().zip(&after.metrics).enumerate();
+        let outcomes = before.outcomes.iter().enumerate();
+        let metrics = before.metrics.iter().enumerate();
         Ok(Self {
             model_hash: before.model_hash.clone(),
             seed: before.seed,
             runs: before.runs,
             policy: before.policy.clone(),
-            changes: patched.changes.clone(),
+            changes: changes.to_vec(),
             verdict_before: before.verdict,
             verdict_after: after.verdict,
             targets: before
                 .targets
                 .iter()
-                .zip(&after.targets)
-                .map(|(a, b)| TargetChange {
-                    id: a.id.clone(),
-                    range: a.range,
-                    before: value(a),
-                    after: value(b),
+                .filter_map(|a| {
+                    let b = after.targets.iter().find(|b| b.id == a.id)?;
+                    Some(TargetChange {
+                        id: a.id.clone(),
+                        range: b.range,
+                        before: value(a),
+                        after: value(b),
+                    })
                 })
                 .collect(),
             outcomes: outcomes
-                .map(|(i, ((name, a), (_, b)))| {
-                    let change = paired_difference(share(&old, i), share(&new, i));
-                    (name.clone(), difference(a.share, b.share, &change))
+                .filter_map(|(i, (name, a))| {
+                    let (j, _, b) = after.outcomes.get_full(name)?;
+                    let change = paired_difference(share(old, i), share(new, j));
+                    Some((name.clone(), difference(a.share, b.share, &change)))
                 })
                 .collect(),
             metrics: metrics
-                .map(|(i, ((name, a), (_, b)))| {
-                    let change = paired_difference(old.metric(i), new.metric(i));
-                    (name.clone(), difference(a.mean, b.mean, &change))
+                .filter_map(|(i, (name, a))| {
+                    let (j, _, b) = after.metrics.get_full(name)?;
+                    let change = paired_difference(old.metric(i), new.metric(j));
+                    Some((name.clone(), difference(a.mean, b.mean, &change)))
                 })
                 .collect(),
         })

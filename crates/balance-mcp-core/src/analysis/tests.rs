@@ -1,3 +1,4 @@
+use super::targets::judge;
 use super::*;
 use crate::engine::{Batch, Limits, Settings, simulate};
 use crate::model::{Measure, Model, Quantity, Target};
@@ -75,11 +76,10 @@ fn extremes_are_run_ids() {
 
 #[test]
 fn verdicts() {
-    let batch = counting(1000);
-    let sorted = [Sorted::new(&batch, 0)];
+    let mean = Sorted::new(&counting(1000), 0).mean();
     let check = |low, high| {
         let t = target(Measure::Metric(0, Quantity::Mean), low, high);
-        evaluate(&t, &batch, &sorted)
+        judge(&t, Some(mean), 1000)
     };
     // The mean is 500.5 with an interval of about ±18.
     assert_eq!(check(Some(400.0), Some(600.0)).verdict, Verdict::Pass);

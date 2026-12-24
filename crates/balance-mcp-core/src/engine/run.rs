@@ -99,6 +99,7 @@ pub(super) struct Runner<'p> {
     program: &'p Program,
     purposes: &'p Purposes,
     policy: usize,
+    banned: Option<usize>,
     values: Vec<f64>,
     stack: [f64; STACK],
     stacks: Vec<u32>,
@@ -120,6 +121,7 @@ impl<'p> Runner<'p> {
             program,
             purposes,
             policy,
+            banned: None,
             values: vec![0.0; program.slot_count],
             stack: [0.0; STACK],
             stacks: vec![0; program.items.len()],
@@ -133,6 +135,12 @@ impl<'p> Runner<'p> {
             run: 0,
             log: None,
         }
+    }
+
+    /// Makes the bot refuse an item.
+    pub fn without(mut self, banned: Option<usize>) -> Self {
+        self.banned = banned;
+        self
     }
 
     /// Simulates one run and writes one value per metric.
@@ -390,6 +398,9 @@ impl<'p> Runner<'p> {
             let Some(i) = picked else { break };
             self.weights[i] = 0.0;
             self.options.push(i);
+        }
+        if self.banned.is_some() {
+            self.options.retain(|option| Some(*option) != self.banned);
         }
     }
 

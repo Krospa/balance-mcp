@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// A design goal: a measured quantity that should stay within a range.
@@ -14,12 +15,15 @@ pub struct Target {
 }
 
 /// What a target measures.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
     /// Share of runs that end with this outcome (index into the model's outcomes).
     OutcomeShare(usize),
     /// A statistic of a metric (index into the model's metrics).
     Metric(usize, Quantity),
+    /// Effect of each item on the mean of a metric (index into the model's
+    /// metrics). Every item must be within the range.
+    ItemImpact(usize),
 }
 
 /// A statistic over all runs. Percentiles are in the range 1 to 99.
@@ -48,12 +52,19 @@ impl Quantity {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TargetFile {
     pub id: String,
+    /// Measure the share of runs with this outcome.
     pub outcome: Option<String>,
+    /// Measure this metric; needs `stat`.
     pub metric: Option<String>,
+    /// Measure how much each item changes the mean of this metric. Every item
+    /// must be within the range.
+    pub item_impact: Option<String>,
+    /// `mean`, a percentile such as `p50`, or a ratio such as `p99/p50`.
     pub stat: Option<String>,
+    /// Lowest and highest acceptable value; `null` for no limit.
     pub range: [Option<f64>; 2],
 }

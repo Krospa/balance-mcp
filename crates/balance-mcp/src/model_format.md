@@ -62,7 +62,7 @@ A plain number is fixed. `{ "value": 10, "bounds": [5, 20] }` may be tuned withi
 - `rules`: see below.
 - `policies`: how the bot picks. `{}` is random; `maximize` picks the option that gives the highest value right away. The first policy is the default.
 - `metrics`: one number per run. `agg` is `last`, `max`, `min`, `sum` or `mean` over steps.
-- `targets`: goals. Either `outcome` (a share from 0 to 1) or `metric` with `stat`: `mean`, a percentile such as `p50`, or a ratio such as `p99/p50`. `range` is `[low, high]`; `null` means no limit.
+- `targets`: goals. One of `outcome` (a share from 0 to 1), `metric` with `stat` (`mean`, a percentile such as `p50`, or a ratio such as `p99/p50`), or `item_impact` with an outcome or metric: how much each item changes it. All items must be in range, so `[-0.1, 0.1]` keeps items close in strength. `range` is `[low, high]`; `null` means no limit.
 
 IDs use letters, digits and `_`. Params, stats, state and derived values share one namespace. An expression sees only what comes before it, in this order: params, stats, state, `t` and tables, derived. Rules, policies and metrics see everything.
 
@@ -85,4 +85,5 @@ Numbers, names, `t` (time, starting at one step), `+ - * / %`, `< <= > >= == !=`
 - Stand in for movement, aim and skill with a parameter, such as "average targets hit".
 - For crits, use two rules: one always hits, one with `chance` adds the extra damage.
 - For a cap, add a rule: `when` `hp > max_hp`, `set` `hp` to `max_hp`.
+- Give the model a greedy policy per strategy. If one does far better than the others, players will find it too.
 - Give tunable numbers honest bounds. They are the limits an agent has to respect.

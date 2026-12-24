@@ -4,10 +4,10 @@
   "description": "A roguelite survivor. Crowd size, area damage and contact damage stand in for movement and positioning.",
   "clock": { "step": 1, "max_steps": 900, "timeout_outcome": "win", "unit": "s" },
   "params": {
-    "base_dps": { "value": 15, "bounds": [10, 60] },
+    "base_dps": { "value": 25, "bounds": [10, 60] },
     "targets_hit": { "value": 4, "bounds": [1, 12] },
     "crowd_cap": { "value": 12, "bounds": [4, 40] },
-    "contact": { "value": 0.024, "bounds": [0.001, 0.2] },
+    "contact": { "value": 0.021, "bounds": [0.001, 0.2] },
     "base_regen": { "value": 1, "bounds": [0, 5] },
     "base_hp": { "value": 100, "bounds": [50, 200], "locked": true }
   },
@@ -15,19 +15,19 @@
     "wave": [
       {
         "from": 0,
-        "hp": { "value": 30, "bounds": [10, 60] },
+        "hp": { "value": 15, "bounds": [10, 60] },
         "dps": { "value": 4, "bounds": [1, 10] },
         "rate": { "value": 1.2, "bounds": [0.5, 3] }
       },
       {
         "from": 180,
-        "hp": { "value": 85, "bounds": [30, 150] },
+        "hp": { "value": 60, "bounds": [30, 150] },
         "dps": { "value": 9.5, "bounds": [2, 20] },
         "rate": { "value": 2.4, "bounds": [1, 5] }
       },
       {
         "from": 420,
-        "hp": { "value": 220, "bounds": [60, 400] },
+        "hp": { "value": 90, "bounds": [60, 400] },
         "dps": { "value": 18, "bounds": [3, 40] },
         "rate": { "value": 3.5, "bounds": [1, 6] }
       }
@@ -61,17 +61,17 @@
     "vitality": {
       "weight": 8,
       "max_stacks": 5,
-      "effects": [{ "stat": "max_hp", "mode": "percent", "value": { "value": 0.2, "bounds": [0.05, 0.4] } }]
+      "effects": [{ "stat": "max_hp", "mode": "percent", "value": { "value": 0.1, "bounds": [0.05, 0.4] } }]
     },
     "regeneration": {
       "weight": 8,
       "max_stacks": 5,
-      "effects": [{ "stat": "regen", "mode": "flat", "value": { "value": 1, "bounds": [0.2, 3] } }]
+      "effects": [{ "stat": "regen", "mode": "flat", "value": { "value": 0.6, "bounds": [0.2, 3] } }]
     },
     "plating": {
       "weight": 6,
       "max_stacks": 4,
-      "effects": [{ "stat": "armor", "mode": "flat", "value": { "value": 0.1, "bounds": [0.02, 0.15] } }]
+      "effects": [{ "stat": "armor", "mode": "flat", "value": { "value": 0.08, "bounds": [0.02, 0.15] } }]
     }
   },
   "rules": [

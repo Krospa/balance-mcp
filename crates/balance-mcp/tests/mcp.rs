@@ -46,7 +46,7 @@ async fn call(client: &Client, tool: &'static str, args: Value) -> Result<Value,
 fn sandbox() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
     let models = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models");
-    for name in ["survivor.json", "duel.json"] {
+    for name in ["survivor.json", "duel.json", "idle.json"] {
         fs::copy(Path::new(models).join(name), folder.path().join(name)).unwrap();
     }
     folder
@@ -85,7 +85,10 @@ async fn an_agent_can_fix_the_sample() {
     .unwrap();
     assert_eq!(trace["items"]["crit_synergy"], 2);
 
-    let patch = json!([{ "path": path, "value": 1.1 }]);
+    let patch = json!([
+        { "path": "/items/blast_radius/effects/0/value", "value": 0.85 },
+        { "path": "/items/regeneration/effects/0/value", "value": 0.67 }
+    ]);
     let before = fs::read_to_string(folder.path().join("survivor.json")).unwrap();
     let test = json!({ "model": "survivor.json", "changes": patch, "seed": 7 });
     let result = call(&client, "test_patch", test).await.unwrap();
@@ -110,14 +113,52 @@ async fn an_agent_can_fix_the_sample() {
 }
 
 #[tokio::test]
+async fn an_agent_can_ask_for_causes_and_fixes() {
+    let folder = sandbox();
+    let client = connect(folder.path(), false).await;
+    let survivor = json!({ "model": "survivor.json", "runs": 300 });
+
+    let table = call(&client, "compare_policies", survivor.clone());
+    let table = table.await.unwrap();
+    assert_eq!(table["policies"].as_object().unwrap().len(), 3);
+
+    let impacts = call(&client, "item_impact", survivor.clone());
+    let impacts = impacts.await.unwrap();
+    assert_eq!(impacts["measure"], "share of 'win'");
+    assert_eq!(impacts["items"].as_array().unwrap().len(), 6);
+
+    let mut args = survivor;
+    args["only"] = json!(["/items/crit_synergy"]);
+    args["target"] = json!("dps_spread");
+    let ranked = call(&client, "sensitivity", args.clone()).await.unwrap();
+    assert_eq!(ranked["target"], "dps_spread");
+    assert!(ranked["influences"][0]["change"].as_f64().unwrap() > 0.0);
+
+    let met = json!({ "model": "duel.json", "max_changes": 1 });
+    let result = call(&client, "suggest_patch", met).await.unwrap();
+    assert_eq!(
+        (&result["verdict"], &result["suggestions"]),
+        (&json!("PASS"), &json!([]))
+    );
+    args["max_changes"] = json!(9);
+    let error = call(&client, "suggest_patch", args).await.unwrap_err();
+    assert!(error.contains("from 1 to 3"), "{error}");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn writing_is_off_by_default() {
     let folder = sandbox();
     let client = connect(folder.path(), false).await;
     let read_only = [
+        "compare_policies",
         "describe_model",
         "inspect_run",
+        "item_impact",
         "model_format",
         "run_sim",
+        "sensitivity",
+        "suggest_patch",
         "test_patch",
         "validate_model",
     ];
@@ -193,7 +234,7 @@ async fn both_protocol_generations_work() {
         let info = client.peer_info().unwrap();
         assert_eq!(info.protocol_version, version);
         assert!(info.instructions.as_ref().unwrap().contains("test_patch"));
-        assert_eq!(tool_names(&client).await.len(), 6);
+        assert_eq!(tool_names(&client).await.len(), 10);
         let report = call(
             &client,
             "run_sim",
@@ -206,14 +247,14 @@ async fn both_protocol_generations_work() {
 
 #[test]
 fn the_format_guide_example_is_valid_and_meets_its_targets() {
-    let guide = include_str!("../src/model_format.md");
+    // Git may check the file out with Windows line endings.
+    let guide = include_str!("../src/model_format.md").replace("\r\n", "\n");
     let (_, rest) = guide.split_once("```json\n").unwrap();
     let (example, _) = rest.split_once("```").unwrap();
     let model = balance_mcp_core::Model::from_json(example).unwrap();
     let settings = balance_mcp_core::Settings::default();
     let limits = balance_mcp_core::Limits::default();
-    let batch = balance_mcp_core::simulate(&model, &settings, &limits).unwrap();
-    let report = balance_mcp_core::Report::new(&model, &batch);
+    let report = balance_mcp_core::Report::run(&model, &settings, &limits).unwrap();
     let verdict = report.verdict.unwrap();
     assert_eq!(
         verdict,

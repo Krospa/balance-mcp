@@ -133,6 +133,11 @@ impl Model {
         self.program.metrics.iter().map(|m| m.name.as_str())
     }
 
+    /// Item names in file order.
+    pub fn items(&self) -> impl Iterator<Item = &str> {
+        self.program.items.iter().map(|i| i.name.as_str())
+    }
+
     /// Every outcome a run can end with.
     pub fn outcomes(&self) -> impl Iterator<Item = &str> {
         self.program.outcomes.iter().map(String::as_str)
@@ -159,6 +164,11 @@ impl Model {
     }
 }
 
+/// JSON Schema of model files, for editors that offer completion.
+pub fn file_schema() -> serde_json::Value {
+    schemars::schema_for!(ModelFile).to_value()
+}
+
 fn content_hash(value: &serde_json::Value) -> String {
     let digest = Sha256::digest(value.to_string().as_bytes());
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
@@ -179,54 +189,79 @@ fn pointer_from_path(path: &serde_path_to_error::Path) -> String {
         .collect()
 }
 
-#[derive(Debug, Deserialize)]
+/// A game balance model.
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(title = "balance-mcp model", inline)]
 pub(crate) struct ModelFile {
+    /// Lets editors find the schema. Ignored by the simulator.
+    #[serde(rename = "$schema", default)]
+    _schema: Option<String>,
+    /// Version of the file format.
     #[serde(rename = "schema_version")]
+    #[schemars(range(min = 1, max = 1))]
     _schema_version: u64,
+    /// Display name.
     name: Option<String>,
+    /// What the model represents.
     description: Option<String>,
+    /// Length and end of a run.
     clock: ClockFile,
+    /// Named constants.
     #[serde(default)]
     params: IndexMap<String, Number>,
+    /// Values that change over time. Read a cell as `table.column`.
     #[serde(default)]
     tables: IndexMap<String, Vec<IndexMap<String, Number>>>,
+    /// Values that items modify.
     #[serde(default)]
     stats: IndexMap<String, Source>,
+    /// Values that rules change, with their starting value.
     #[serde(default)]
     state: IndexMap<String, Source>,
+    /// Shorthand expressions, kept up to date.
     #[serde(default)]
     derived: IndexMap<String, Source>,
+    /// Things the bot can pick from an offer.
     #[serde(default)]
     items: IndexMap<String, ItemFile>,
+    /// What happens each step, from top to bottom.
     rules: Vec<RuleFile>,
+    /// How the bot picks. The first is the default.
     #[serde(default)]
     policies: IndexMap<String, PolicyFile>,
+    /// One number per run.
     #[serde(default)]
     metrics: IndexMap<String, MetricFile>,
+    /// Design goals.
     #[serde(default)]
     targets: Vec<targets::TargetFile>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ClockFile {
+    /// Length of a step in time units.
     step: f64,
+    /// Longest possible run.
     max_steps: u32,
+    /// Outcome if no rule ends the run.
     timeout_outcome: String,
+    /// Name of the time unit.
     #[serde(default)]
     unit: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ItemFile {
+    /// How often it is offered, relative to other items.
     weight: Number,
     max_stacks: u32,
     effects: Vec<EffectFile>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EffectFile {
     stat: String,
@@ -235,7 +270,7 @@ struct EffectFile {
 }
 
 /// How an item changes a stat.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Mode {
     Flat,
@@ -243,33 +278,42 @@ pub(crate) enum Mode {
     Multiply,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RuleFile {
     id: String,
+    /// Run only on every Nth step.
     every: Option<u32>,
+    /// Run only if this is not 0.
     when: Option<Source>,
+    /// Then run with this probability.
     chance: Option<Source>,
+    /// What the rule does, in order.
     #[serde(rename = "do")]
     actions: Vec<ActionFile>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum ActionFile {
+    /// Set a state value.
     Set { target: String, value: Source },
+    /// Add to a state value.
     Add { target: String, value: Source },
+    /// Offer different items, of which the bot takes one.
     Offer { count: u32 },
+    /// End the run.
     End { outcome: String },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PolicyFile {
+    /// Pick the option that makes this highest. Random if left out.
     maximize: Option<Source>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MetricFile {
     agg: Aggregate,
@@ -277,7 +321,7 @@ struct MetricFile {
 }
 
 /// How a metric turns per-step values into one number per run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Aggregate {
     Last,
@@ -290,6 +334,19 @@ pub(crate) enum Aggregate {
 /// Expression text. A bare JSON number is accepted as a constant.
 #[derive(Debug, Clone)]
 pub(crate) struct Source(String);
+
+impl JsonSchema for Source {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Expression".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "An expression such as \"damage * 2\", or a number.",
+            "type": ["string", "number"]
+        })
+    }
+}
 
 impl<'de> Deserialize<'de> for Source {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {

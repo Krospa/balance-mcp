@@ -13,6 +13,13 @@ cargo test --workspace
 - `balance-mcp-core` does no I/O. Files, terminal and MCP belong in `balance-mcp`.
 - Do not allocate or lock inside a simulated run.
 - Every bug fix comes with a test.
+- If the model format changes, update `model_format.md` and run `cargo run -- schema > schema/model.schema.json`.
 - If a change alters simulation results on purpose, regenerate `crates/balance-mcp-core/tests/survivor_seed42_2000.json` and note it in the changelog.
+
+## Releasing
+
+1. Set the version in `Cargo.toml` and the heading in `CHANGELOG.md`, then commit and push.
+2. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
+3. The release workflow builds the programs and prepares a draft release on GitHub. Check it, then publish it.
 
 Unless you state otherwise, contributions are licensed under MIT OR Apache-2.0, without additional terms.

@@ -1,6 +1,7 @@
 //! Runs compiled models.
 
 mod batch;
+mod budget;
 mod rng;
 mod run;
 mod trace;
@@ -8,6 +9,7 @@ mod trace;
 use crate::expr::MathFault;
 
 pub use batch::{Batch, Limits, Settings, simulate};
+pub(crate) use budget::Budget;
 pub use trace::{Event, Samples, Trace, inspect};
 
 /// Why a simulation did not produce a result.

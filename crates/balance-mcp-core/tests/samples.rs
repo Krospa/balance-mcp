@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use balance_mcp_core::{Limits, Model, Report, Settings, simulate};
+use balance_mcp_core::{Limits, Model, Report, Settings};
 
 fn report(name: &str, runs: usize) -> Report {
     let path = format!("{}/../../models/{name}.json", env!("CARGO_MANIFEST_DIR"));
@@ -11,8 +11,7 @@ fn report(name: &str, runs: usize) -> Report {
         runs,
         ..Settings::default()
     };
-    let batch = simulate(&model, &settings, &Limits::default()).unwrap();
-    Report::new(&model, &batch)
+    Report::run(&model, &settings, &Limits::default()).unwrap()
 }
 
 #[test]

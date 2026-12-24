@@ -1,6 +1,6 @@
 //! Many runs in parallel, with results in run order.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
@@ -64,6 +64,8 @@ pub struct Batch {
     /// Metric values, grouped by run.
     metrics: Vec<f64>,
     metric_count: usize,
+    /// Number of runs that took each item.
+    pub taken: Vec<u64>,
 }
 
 impl Batch {
@@ -98,6 +100,18 @@ struct Chunk<'a> {
 /// Fails on settings outside the limits, on the first run (by ID) whose
 /// calculation fails, or when the time limit is reached.
 pub fn simulate(model: &Model, settings: &Settings, limits: &Limits) -> Result<Batch, SimError> {
+    simulate_without(model, settings, limits, None)
+}
+
+/// Like [`simulate`], but the bot never takes the `banned` item. Offers are
+/// drawn as usual and the item is then struck from them, so everything else
+/// stays paired with a batch that has no ban.
+pub(crate) fn simulate_without(
+    model: &Model,
+    settings: &Settings,
+    limits: &Limits,
+    banned: Option<usize>,
+) -> Result<Batch, SimError> {
     let program = &model.program;
     if !(1..=limits.max_runs).contains(&settings.runs) {
         return Err(SimError::Settings(format!(
@@ -116,7 +130,9 @@ pub fn simulate(model: &Model, settings: &Settings, limits: &Limits) -> Result<B
         ended_at: vec![None; settings.runs],
         metrics: vec![0.0; settings.runs * stride],
         metric_count,
+        taken: Vec::new(),
     };
+    let taken: Vec<AtomicU64> = program.items.iter().map(|_| AtomicU64::new(0)).collect();
     let purposes = Purposes::new(program);
     let started = Instant::now();
     let late = AtomicBool::new(false);
@@ -134,7 +150,7 @@ pub fn simulate(model: &Model, settings: &Settings, limits: &Limits) -> Result<B
             metrics,
         })
         .map_init(
-            || Runner::new(program, &purposes, policy, settings.seed),
+            || Runner::new(program, &purposes, policy, settings.seed).without(banned),
             |runner, chunk| {
                 for i in 0..chunk.outcomes.len() {
                     if late.load(Ordering::Relaxed) || started.elapsed() > limits.max_time {
@@ -147,6 +163,11 @@ pub fn simulate(model: &Model, settings: &Settings, limits: &Limits) -> Result<B
                         Ok(ending) => {
                             chunk.outcomes[i] = ending.outcome as u32;
                             chunk.ended_at[i] = ending.ended.then_some(ending.step);
+                            for (count, stacks) in taken.iter().zip(runner.stacks()) {
+                                if *stacks > 0 {
+                                    count.fetch_add(1, Ordering::Relaxed);
+                                }
+                            }
                         }
                         Err(failure) => return Some((run, failure)),
                     }
@@ -161,6 +182,7 @@ pub fn simulate(model: &Model, settings: &Settings, limits: &Limits) -> Result<B
             seconds: limits.max_time.as_secs_f64(),
         });
     }
+    batch.taken = taken.into_iter().map(AtomicU64::into_inner).collect();
     match failure {
         None => Ok(batch),
         Some((run, failure)) => Err(failure.explain(program, run, settings.seed)),

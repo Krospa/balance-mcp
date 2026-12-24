@@ -186,7 +186,7 @@ fn problems_are_located_and_explained() {
             "/targets/0",
             json!({ "id": "x", "range": [0, 1] }),
             "/targets/0",
-            "either",
+            "needs 'outcome'",
         ),
         (
             "/schema_version",

@@ -11,12 +11,15 @@ fn survivor() -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
-fn compare(path: &str, value: f64) -> Comparison {
-    let change = Change {
-        path: path.into(),
-        value,
-    };
-    let patched = patch(&survivor(), &[change]).unwrap();
+fn compare(changes: &[(&str, f64)]) -> Comparison {
+    let changes: Vec<Change> = changes
+        .iter()
+        .map(|(path, value)| Change {
+            path: (*path).into(),
+            value: *value,
+        })
+        .collect();
+    let patched = patch(&survivor(), &changes).unwrap();
     Comparison::new(&patched, &Settings::default(), &Limits::default()).unwrap()
 }
 
@@ -43,8 +46,8 @@ fn an_inspected_run_is_the_one_from_the_batch() {
 #[test]
 fn a_trace_is_consistent() {
     let model = Model::from_json(&survivor()).unwrap();
-    let batch = simulate(&model, &Settings::default(), &Limits::default()).unwrap();
-    let winner = Report::new(&model, &batch).metrics["survival"].highest_runs[0];
+    let report = Report::run(&model, &Settings::default(), &Limits::default()).unwrap();
+    let winner = report.metrics["survival"].highest_runs[0];
     let trace = inspect(&model, 42, winner, None).unwrap();
     assert_eq!((trace.outcome.as_str(), trace.time), ("win", 900.0));
     let mut picks = 0;
@@ -76,7 +79,10 @@ fn a_trace_is_consistent() {
 
 #[test]
 fn a_patch_that_fixes_the_sample_is_recognised() {
-    let c = compare("/items/crit_synergy/effects/0/value", 1.1);
+    let c = compare(&[
+        ("/items/blast_radius/effects/0/value", 0.85),
+        ("/items/regeneration/effects/0/value", 0.67),
+    ]);
     assert_eq!(c.verdict_before, Some(Verdict::Fail));
     assert_eq!(c.verdict_after, Some(Verdict::Pass));
     let peak = &c.metrics["peak_dps"];
@@ -89,7 +95,7 @@ fn a_patch_that_fixes_the_sample_is_recognised() {
 
 #[test]
 fn changing_nothing_shows_no_difference() {
-    let c = compare("/params/base_dps", 15.0);
+    let c = compare(&[("/params/base_dps", 25.0)]);
     for d in c.outcomes.values().chain(c.metrics.values()) {
         assert_eq!((d.change, d.ci95), (0.0, [0.0, 0.0]));
     }
@@ -97,7 +103,7 @@ fn changing_nothing_shows_no_difference() {
 
 #[test]
 fn outcome_changes_mirror_each_other() {
-    let c = compare("/params/contact", 0.02);
+    let c = compare(&[("/params/contact", 0.018)]);
     let (win, loss) = (&c.outcomes["win"], &c.outcomes["loss"]);
     assert!(win.ci95[0] > 0.0, "{win:?}");
     assert_eq!(win.change, -loss.change);

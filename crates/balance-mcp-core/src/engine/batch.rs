@@ -105,16 +105,7 @@ pub fn simulate(model: &Model, settings: &Settings, limits: &Limits) -> Result<B
             limits.max_runs
         )));
     }
-    let policy = match &settings.policy {
-        None => 0,
-        Some(name) => model.policies().position(|p| p == name).ok_or_else(|| {
-            let known: Vec<&str> = model.policies().collect();
-            SimError::Settings(format!(
-                "unknown policy '{name}'; available: {}",
-                known.join(", ")
-            ))
-        })?,
-    };
+    let policy = policy_index(model, settings.policy.as_deref())?;
     let metric_count = program.metrics.len();
     // A model without metrics still needs a non-zero stride to split work.
     let stride = metric_count.max(1);
@@ -172,14 +163,20 @@ pub fn simulate(model: &Model, settings: &Settings, limits: &Limits) -> Result<B
     }
     match failure {
         None => Ok(batch),
-        Some((run, failure)) => Err(SimError::Fault {
-            fault: failure.fault,
-            place: failure.place.pointer(program),
-            step: failure.step,
-            run,
-            seed: settings.seed,
-        }),
+        Some((run, failure)) => Err(failure.explain(program, run, settings.seed)),
     }
+}
+
+/// Finds a policy by name; the first one if no name is given.
+pub(super) fn policy_index(model: &Model, name: Option<&str>) -> Result<usize, SimError> {
+    let Some(name) = name else { return Ok(0) };
+    model.policies().position(|p| p == name).ok_or_else(|| {
+        let known: Vec<&str> = model.policies().collect();
+        SimError::Settings(format!(
+            "unknown policy '{name}'; available: {}",
+            known.join(", ")
+        ))
+    })
 }
 
 /// Picks the lowest run ID, so that the same error is reported every time.

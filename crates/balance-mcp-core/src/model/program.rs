@@ -40,6 +40,7 @@ pub(crate) struct DerivedRule {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Table {
+    pub name: String,
     pub first_slot: usize,
     pub columns: usize,
     /// First step at which each row applies.
@@ -50,6 +51,7 @@ pub(crate) struct Table {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Item {
+    pub name: String,
     pub weight: f64,
     pub max_stacks: u32,
 }

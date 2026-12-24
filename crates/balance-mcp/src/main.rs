@@ -1,6 +1,8 @@
 //! Command line front end of balance-mcp.
 
 mod cli;
+mod files;
+mod server;
 mod show;
 
 use std::process::ExitCode;

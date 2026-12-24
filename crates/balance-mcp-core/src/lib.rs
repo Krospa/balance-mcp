@@ -21,10 +21,15 @@ pub mod analysis;
 pub mod engine;
 mod expr;
 pub mod model;
+mod patch;
 mod report;
 
 pub use analysis::Verdict;
-pub use engine::{Batch, Limits, Settings, SimError, simulate};
+pub use engine::{Batch, Event, Limits, Samples, Settings, SimError, Trace, inspect, simulate};
 pub use expr::MathFault;
-pub use model::{Issue, Model, ModelError};
-pub use report::{MetricReport, Report, Share, TargetReport};
+pub use model::{Issue, Model, ModelError, Tunable};
+pub use patch::{Applied, Change, PatchError, Patched, Rejection, patch};
+pub use report::{
+    Comparison, Description, Difference, MetricReport, Report, Share, TargetChange, TargetReport,
+    TargetSummary, TargetValue,
+};

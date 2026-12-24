@@ -33,6 +33,30 @@ pub fn wilson(successes: usize, runs: usize) -> Interval {
     }
 }
 
+/// Mean of `after - before` over paired runs.
+pub fn paired_difference(
+    before: impl IntoIterator<Item = f64>,
+    after: impl IntoIterator<Item = f64>,
+) -> Interval {
+    let pairs = before.into_iter().zip(after);
+    let differences: Vec<f64> = pairs.map(|(before, after)| after - before).collect();
+    let (mean, half) = mean_and_half_width(&differences);
+    Interval {
+        estimate: mean,
+        low: mean - half,
+        high: mean + half,
+    }
+}
+
+/// Mean and half the width of its 95% interval, by normal approximation.
+fn mean_and_half_width(values: &[f64]) -> (f64, f64) {
+    let n = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    let squares: f64 = values.iter().map(|v| (v - mean).powi(2)).sum();
+    let deviation = (squares / (n - 1.0).max(1.0)).sqrt();
+    (mean, Z * deviation / n.sqrt())
+}
+
 /// Values of one metric in ascending order, with their run IDs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sorted {
@@ -44,17 +68,15 @@ pub struct Sorted {
 impl Sorted {
     /// Collects a metric from a batch. Ties are ordered by run ID.
     pub fn new(batch: &Batch, metric: usize) -> Self {
-        let mut values: Vec<(f64, u64)> = batch.metric(metric).zip(0..).collect();
-        let n = values.len() as f64;
         // Summed in run order, before sorting, so that rounding is reproducible.
-        let mean = values.iter().map(|(v, _)| v).sum::<f64>() / n;
-        let squares: f64 = values.iter().map(|(v, _)| (v - mean).powi(2)).sum();
-        let deviation = (squares / (n - 1.0).max(1.0)).sqrt();
+        let unsorted: Vec<f64> = batch.metric(metric).collect();
+        let (mean, mean_half_width) = mean_and_half_width(&unsorted);
+        let mut values: Vec<(f64, u64)> = unsorted.into_iter().zip(0..).collect();
         values.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         Self {
             values,
             mean,
-            mean_half_width: Z * deviation / n.sqrt(),
+            mean_half_width,
         }
     }
 
@@ -86,7 +108,7 @@ impl Sorted {
     /// percentiles are clearly positive.
     pub fn ratio(&self, top: u8, bottom: u8) -> Option<Interval> {
         let (a, b) = (self.percentile(top), self.percentile(bottom));
-        (a.low > 0.0 && b.low > 0.0).then(|| Interval {
+        (a.low > 0.0 && b.low > 0.0).then_some(Interval {
             estimate: a.estimate / b.estimate,
             low: a.low / b.high,
             high: a.high / b.low,

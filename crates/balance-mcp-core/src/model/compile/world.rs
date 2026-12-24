@@ -27,6 +27,7 @@ impl Compiler<'_> {
                 self.names.insert(full, Resolved::Slot(slot));
             }
             let mut table = Table {
+                name: name.clone(),
                 first_slot,
                 columns: columns.len(),
                 starts: Vec::new(),
@@ -106,6 +107,7 @@ impl Compiler<'_> {
                 });
             }
             items.push(Item {
+                name: name.clone(),
                 weight: item.weight.value,
                 max_stacks: item.max_stacks,
             });

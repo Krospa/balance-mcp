@@ -4,8 +4,10 @@ mod compile;
 mod number;
 mod program;
 mod targets;
+mod tunable;
 
 use indexmap::IndexMap;
+use schemars::JsonSchema;
 use serde::de::{Deserializer, Error as _, Visitor};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,12 +15,13 @@ use sha2::{Digest, Sha256};
 pub use number::Number;
 pub(crate) use program::{Action, Offer, Program};
 pub use targets::{Measure, Quantity, Target};
+pub use tunable::Tunable;
 
 /// The only model file version this release understands.
 pub const SCHEMA_VERSION: u64 = 1;
 
 /// One problem in a model file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema, thiserror::Error)]
 #[error("{pointer}: {message}")]
 pub struct Issue {
     /// JSON Pointer to the value at fault. Empty for the whole file.
@@ -57,6 +60,9 @@ impl ModelError {
 pub struct Model {
     pub(crate) program: Program,
     hash: String,
+    name: Option<String>,
+    description: Option<String>,
+    tunables: Vec<Tunable>,
 }
 
 impl Model {
@@ -90,6 +96,9 @@ impl Model {
         Ok(Self {
             program,
             hash: content_hash(&value),
+            tunables: tunable::collect(&file),
+            name: file.name,
+            description: file.description,
         })
     }
 
@@ -97,6 +106,21 @@ impl Model {
     /// does, because rules and derived values depend on order.
     pub fn hash(&self) -> &str {
         &self.hash
+    }
+
+    /// Display name, if the file has one.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Description, if the file has one.
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+
+    /// Every number that the designer allows to be tuned.
+    pub fn tunables(&self) -> &[Tunable] {
+        &self.tunables
     }
 
     /// Policy names in file order. The first is the default.
@@ -122,6 +146,11 @@ impl Model {
     /// Unit of the time `t`, such as `s` or `turn`. May be empty.
     pub fn time_unit(&self) -> &str {
         &self.program.unit
+    }
+
+    /// Length of one step, in time units.
+    pub fn step(&self) -> f64 {
+        self.program.step
     }
 
     /// Longest possible run, in steps.
@@ -155,10 +184,8 @@ fn pointer_from_path(path: &serde_path_to_error::Path) -> String {
 pub(crate) struct ModelFile {
     #[serde(rename = "schema_version")]
     _schema_version: u64,
-    #[serde(rename = "name")]
-    _name: Option<String>,
-    #[serde(rename = "description")]
-    _description: Option<String>,
+    name: Option<String>,
+    description: Option<String>,
     clock: ClockFile,
     #[serde(default)]
     params: IndexMap<String, Number>,

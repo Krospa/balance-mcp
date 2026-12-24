@@ -3,10 +3,12 @@
 mod batch;
 mod rng;
 mod run;
+mod trace;
 
 use crate::expr::MathFault;
 
 pub use batch::{Batch, Limits, Settings, simulate};
+pub use trace::{Event, Samples, Trace, inspect};
 
 /// Why a simulation did not produce a result.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

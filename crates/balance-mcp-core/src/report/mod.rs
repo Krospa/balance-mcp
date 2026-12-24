@@ -1,18 +1,25 @@
 //! The compact report that every front end shows.
 
+mod compare;
+mod describe;
+
 use indexmap::IndexMap;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::analysis::{Interval, Sorted, TargetResult, Verdict, evaluate, still_running, wilson};
 use crate::engine::Batch;
 use crate::model::Model;
 
+pub use compare::{Comparison, Difference, TargetChange, TargetValue};
+pub use describe::{Description, TargetSummary};
+
 const CURVE_POINTS: u32 = 20;
 const EXTREME_RUNS: usize = 3;
 
 /// Summary of a batch. The same model, seed, run count and version always give
 /// the same report; it holds no timings for that reason.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Report {
     /// balance-mcp version.
     pub version: &'static str,
@@ -38,7 +45,7 @@ pub struct Report {
 }
 
 /// A share of runs and its 95% confidence interval.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Share {
     /// Fraction of runs, 0 to 1.
     pub share: f64,
@@ -47,7 +54,7 @@ pub struct Share {
 }
 
 /// One target's result.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct TargetReport {
     /// Name from the model file.
     pub id: String,
@@ -65,7 +72,7 @@ pub struct TargetReport {
 }
 
 /// Summary of one metric.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[allow(missing_docs)]
 pub struct MetricReport {
     pub mean: f64,
@@ -176,6 +183,6 @@ fn bounds(interval: &Interval) -> [f64; 2] {
 
 /// Keeps five significant digits, which is more than sampling noise justifies
 /// and keeps reports small for agents.
-fn round(value: f64) -> f64 {
+pub(crate) fn round(value: f64) -> f64 {
     format!("{value:.4e}").parse().unwrap_or(value)
 }

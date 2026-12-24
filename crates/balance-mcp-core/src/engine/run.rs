@@ -1,5 +1,6 @@
 //! One simulated run.
 
+use super::SimError;
 use super::rng::{Stream, purpose};
 use crate::expr::{Code, MathFault, STACK};
 use crate::model::{Action, Aggregate, Mode, Offer, Program};
@@ -36,6 +37,18 @@ pub(super) struct Failure {
     pub step: u32,
 }
 
+impl Failure {
+    pub fn explain(self, program: &Program, run: u64, seed: u64) -> SimError {
+        SimError::Fault {
+            fault: self.fault,
+            place: self.place.pointer(program),
+            step: self.step,
+            run,
+            seed,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Ending {
     pub outcome: usize,
@@ -65,7 +78,23 @@ impl Purposes {
     }
 }
 
-/// Reusable working memory. Nothing is allocated while a run is in progress.
+/// Something worth showing when a single run is inspected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Moment {
+    Row {
+        step: u32,
+        table: usize,
+        row: usize,
+    },
+    Offer {
+        step: u32,
+        rule: usize,
+        options: Vec<usize>,
+        picked: usize,
+    },
+}
+
+/// Reusable working memory. Unless a log is kept, nothing is allocated while a run is in progress.
 pub(super) struct Runner<'p> {
     program: &'p Program,
     purposes: &'p Purposes,
@@ -81,6 +110,8 @@ pub(super) struct Runner<'p> {
     choices: Option<Stream>,
     seed: u64,
     run: u64,
+    /// Filled only when a single run is inspected.
+    pub log: Option<Vec<Moment>>,
 }
 
 impl<'p> Runner<'p> {
@@ -100,11 +131,22 @@ impl<'p> Runner<'p> {
             choices: None,
             seed,
             run: 0,
+            log: None,
         }
     }
 
     /// Simulates one run and writes one value per metric.
     pub fn run(&mut self, run: u64, metrics: &mut [f64]) -> Result<Ending, Failure> {
+        self.run_with(run, metrics, |_| {})
+    }
+
+    /// Like [`Self::run`], calling `each` with all values after every step.
+    pub fn run_with(
+        &mut self,
+        run: u64,
+        metrics: &mut [f64],
+        mut each: impl FnMut(&[f64]),
+    ) -> Result<Ending, Failure> {
         self.run = run;
         let program = self.program;
         self.reset().map_err(|e| failure(e, 0))?;
@@ -116,6 +158,7 @@ impl<'p> Runner<'p> {
                 .step(step)
                 .and_then(|ended| self.observe(step, metrics).map(|()| ended))
                 .map_err(|e| failure(e, step))?;
+            each(&self.values);
         }
         self.finish(step, metrics).map_err(|e| failure(e, step))?;
         Ok(Ending {
@@ -123,6 +166,11 @@ impl<'p> Runner<'p> {
             step,
             ended: ended.is_some(),
         })
+    }
+
+    /// Stacks owned of each item.
+    pub fn stacks(&self) -> &[u32] {
+        &self.stacks
     }
 
     fn eval(&mut self, code: &Code, place: Place) -> Step<f64> {
@@ -164,6 +212,13 @@ impl<'p> Runner<'p> {
             if row != self.rows[i] {
                 self.load_row(i, row);
                 moved = true;
+                if let Some(log) = &mut self.log {
+                    log.push(Moment::Row {
+                        step,
+                        table: i,
+                        row,
+                    });
+                }
             }
         }
         self.refresh(if moved {
@@ -201,7 +256,7 @@ impl<'p> Runner<'p> {
                         }
                         self.values[*slot] = sum;
                     }
-                    Action::Offer(offer) => self.offer(offer)?,
+                    Action::Offer(offer) => self.offer(offer, step)?,
                     Action::End(outcome) => {
                         ended = Some(*outcome);
                         break;
@@ -256,7 +311,7 @@ impl<'p> Runner<'p> {
         Ok(())
     }
 
-    fn offer(&mut self, offer: &Offer) -> Step {
+    fn offer(&mut self, offer: &Offer, step: u32) -> Step {
         self.draw(offer);
         let Some(first) = self.options.first().copied() else {
             return Ok(());
@@ -284,6 +339,14 @@ impl<'p> Runner<'p> {
                 best.0
             }
         };
+        if let Some(log) = &mut self.log {
+            log.push(Moment::Offer {
+                step,
+                rule: offer.stream,
+                options: self.options.clone(),
+                picked,
+            });
+        }
         self.stacks[picked] += 1;
         self.refresh_stats()?;
         // Scoring left derived values as they would be with the last option.

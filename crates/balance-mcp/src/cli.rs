@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use balance_mcp_core::{Limits, Model, Report, Settings, Verdict, simulate};
 use clap::{Args, Parser, Subcommand};
 
-use crate::show;
+use crate::{server, show};
 
 /// Exit code when every target passes, or there are none.
 const PASS: u8 = 0;
@@ -38,6 +38,15 @@ enum Command {
     ///
     /// Exit code: 0 targets met, 1 a target failed, 2 invalid input, 3 inconclusive.
     Run(RunArgs),
+    /// Serve AI agents over MCP on standard input and output.
+    Serve {
+        /// Folder that agents may read models from.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Also let agents write patches to model files in that folder.
+        #[arg(long)]
+        allow_write: bool,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -70,6 +79,10 @@ pub fn execute(cli: &Cli) -> Result<u8> {
             Ok(PASS)
         }
         Command::Run(args) => run(args),
+        Command::Serve { root, allow_write } => {
+            server::serve(root, *allow_write)?;
+            Ok(PASS)
+        }
     }
 }
 

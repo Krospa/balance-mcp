@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::stats::{Interval, Sorted, wilson};
@@ -8,7 +9,7 @@ use crate::model::{Measure, Quantity, Target};
 const MAX_SUGGESTION: f64 = 1_000_000.0;
 
 /// Whether a target is met.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Verdict {
     /// The whole confidence interval is within the range.

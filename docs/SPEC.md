@@ -1,6 +1,6 @@
 # balance-mcp: Architecture Specification v2 (draft)
 
-Status: approved 2026-12-24. Milestone 1 is implemented.
+Status: approved 2026-12-24. Milestones 1 and 2 are implemented.
 
 ## 1. What it is
 
@@ -204,6 +204,7 @@ The original measure calls all six strong. Ablation shows that four are worse th
 
 | Tool | Purpose |
 |---|---|
+| `model_format` | Format guide with an example, for agents that write models |
 | `describe_model` | Tunable values with pointers, bounds and locks; metrics, policies, targets |
 | `validate_model` | Errors with a pointer and a suggested fix |
 | `run_sim` | Compact report: outcomes, targets, violations, outliers |
@@ -214,12 +215,12 @@ The original measure calls all six strong. Ablation shows that four are worse th
 | `suggest_patch` | Bounded search for the smallest change that meets the targets |
 | `apply_patch` | Writes a patch; available only with `--allow-write` |
 
-The first five and `apply_patch` ship in milestone 2; the analysis tools follow in milestone 3.
+`item_impact`, `sensitivity` and `suggest_patch` follow in milestone 3; the rest are implemented.
 
 **Patch**
 
 ```json
-[{ "path": "/items/crit_synergy/effects/0/value", "value": 1.25 }]
+[{ "path": "/items/crit_synergy/effects/0/value", "value": 1.1 }]
 ```
 
 The path names the tunable; the server updates its inner `value`. A patch is all-or-nothing, and a rejection lists every violation.
@@ -227,11 +228,14 @@ The path names the tunable; the server updates its inner `value`. A patch is all
 **Safety**
 - Read-only by default. Paths that resolve outside `--root`, including through links, are refused.
 - `apply_patch` requires the `model_hash` from an earlier result, so it cannot overwrite someone's newer edit.
-- Writes go to a temporary file and then rename, with a timestamped backup. Key order is kept; whitespace is normalised to two spaces.
+- Only `.json` files up to 4 MB are read. A missing file and one outside `--root` give the same message.
+- Writes go to a temporary file and then rename. The old version is kept as `<name>.<hash>.bak`; backups are never overwritten. Only the changed numbers differ in the file, so diffs stay small.
+- One call may use up to 200,000 runs and 20 seconds per simulation.
 - Agents cannot change bounds, locks, rules or targets. Those are the designer's.
 
 **Agent ergonomics**
-- Structured output with a schema, plus a short text summary. Default reports stay under about 2 KB; `detail: "full"` gives more.
+- Structured output with a schema. The text content holds the same JSON, for clients that ignore structured output. A report on the survivor model is about 1 KB.
+- Works with clients of the 2026-07-28 protocol and older ones that start with `initialize`.
 - Every report carries `model_hash`, seed, run count and version, so anyone can reproduce it.
 - `suggest_patch` confirms its result on fresh seeds, so it does not reward luck.
 
@@ -254,7 +258,7 @@ Each ends with `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -
 
 1. **Core and thin CLI.** Model, validation, expressions, engine, basic statistics, targets, `validate` and `run`. Survivor, gacha and duel models.
    *Done when:* gacha matches the exact mean within its confidence interval, reports are identical on 1 and N threads, and speed is measured.
-2. **MCP server.** Six tools, patching, safety rules.
+2. **MCP server.** Seven tools, patching, safety rules.
    *Done when:* a real MCP client completes describe → run → test → apply on the survivor model, and tests cover locked, out-of-bounds, stale-hash and outside-root rejections.
 3. **Analysis and public release.** Item impact and targets on it, sensitivity, `suggest_patch`, `diff`, `init`, idle model, docs, prebuilt binaries.
 4. **Desktop GUI.** Live sliders, charts, item table, run inspector, file watching. Turkish localisation starts here.

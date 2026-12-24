@@ -6,7 +6,7 @@ balance-mcp is a Monte Carlo simulator for game balance. You describe a game's r
 
 It works for any game you can express as values that change over time: wave survival, gacha rates, turn-based combat and more. It does not depend on a game engine.
 
-> **Status:** early development. The simulator and command line work. The MCP server for AI agents is next, then deeper analysis and a desktop app. See the [specification](docs/SPEC.md).
+> **Status:** early development. The simulator, command line and MCP server work. Deeper analysis and a desktop app are next. See the [specification](docs/SPEC.md).
 
 ## Quick start
 
@@ -28,6 +28,43 @@ Targets
 ```
 
 The sample fails one target on purpose: lucky builds are too much stronger than typical ones. Try lowering `crit_synergy`.
+
+## Use it with an AI agent
+
+balance-mcp is an [MCP](https://modelcontextprotocol.io) server. An agent can read your targets, simulate, look into odd runs and test changes without touching the file.
+
+With Claude Code:
+
+```bash
+claude mcp add balance-mcp -- /path/to/balance-mcp serve --root /path/to/models
+```
+
+With clients that use a JSON file, such as Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "balance-mcp": {
+      "command": "C:\\path\\to\\balance-mcp.exe",
+      "args": ["serve", "--root", "C:\\path\\to\\models"]
+    }
+  }
+}
+```
+
+Then ask, for example: *"Which targets does survivor.json miss, and what is the smallest change that fixes it?"*
+
+Agents can only read by default. Add `--allow-write` to let them save changes. Even then they can change only numbers you marked as tunable, within your bounds, and every change leaves a backup.
+
+| Tool | Purpose |
+|---|---|
+| `model_format` | Explains the file format, so that an agent can write a model for your game |
+| `validate_model` | Lists every problem in a file |
+| `describe_model` | Targets, policies, metrics and tunable numbers |
+| `run_sim` | Simulates and checks the targets |
+| `test_patch` | Compares before and after in memory |
+| `inspect_run` | Replays one run in detail |
+| `apply_patch` | Saves changes; only with `--allow-write` |
 
 ## Samples
 
@@ -52,13 +89,14 @@ The sample fails one target on purpose: lucky builds are too much stronger than 
 }
 ```
 
-The [specification](docs/SPEC.md#3-model-format) covers the full format.
+The [format guide](crates/balance-mcp/src/model_format.md) covers the rest.
 
 ## Commands
 
 ```bash
 balance-mcp validate model.json      # list every problem, with its location
 balance-mcp run model.json --runs 20000 --seed 7 --policy greedy_dps --json
+balance-mcp serve --root models      # MCP server on standard input and output
 ```
 
 `run` exits with 0 if all targets pass, 1 if one fails, 2 for invalid input and 3 if more runs are needed to tell. You can use it in CI to catch balance regressions.

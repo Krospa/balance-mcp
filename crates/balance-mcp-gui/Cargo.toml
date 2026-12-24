@@ -1,0 +1,28 @@
+[package]
+name = "balance-mcp-gui"
+version.workspace = true
+edition.workspace = true
+# eframe needs a newer compiler than the rest of the workspace.
+rust-version = "1.95"
+license.workspace = true
+description = "Desktop app for balance-mcp"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+balance-mcp-core = { version = "0.1.0", path = "../balance-mcp-core" }
+balance-mcp-files = { version = "0.1.0", path = "../balance-mcp-files" }
+anyhow = "1.0.105"
+# OpenGL instead of the default wgpu: far fewer dependencies, a smaller program.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "persistence", "system_fonts", "wayland", "x11"] }
+egui_plot = "0.39.0"
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sys-locale = "0.3.2"
+
+[dev-dependencies]
+egui_kittest = "0.38.1"
+tempfile = "3.27.0"

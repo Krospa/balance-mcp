@@ -1,4 +1,4 @@
-//! Access to model files inside one folder.
+//! Safe access to model files inside one folder.
 
 use std::fs;
 use std::io::{ErrorKind, Write};
@@ -71,6 +71,29 @@ impl Folder {
 
     /// Patches a model file, keeping a backup of the old version.
     pub fn write(&self, path: &str, model_hash: &str, changes: &[Change]) -> Result<Written> {
+        self.update(path, model_hash, |text| {
+            let patched = patch(text, changes)?;
+            Ok((patched.text.clone(), patched))
+        })
+        .map(|(patched, backup)| Written { patched, backup })
+    }
+
+    /// Replaces the whole content of a model file with another valid model and
+    /// returns the name of the backup.
+    pub fn rewrite(&self, path: &str, model_hash: &str, text: &str) -> Result<String> {
+        Model::from_json(text)?;
+        let done = self.update(path, model_hash, |_| Ok((text.to_string(), ())))?;
+        Ok(done.1)
+    }
+
+    /// Replaces a file by what `change` makes of it, unless somebody else has
+    /// changed it since `model_hash`. Returns the name of the backup as well.
+    fn update<T>(
+        &self,
+        path: &str,
+        model_hash: &str,
+        change: impl FnOnce(&str) -> Result<(String, T)>,
+    ) -> Result<(T, String)> {
         let _guard = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let file = self.resolve(path)?;
         let text = read(&file, path)?;
@@ -82,12 +105,11 @@ impl Folder {
                 current.hash()
             );
         }
-        let patched = patch(&text, changes)?;
+        let (new, value) = change(&text)?;
         let backup = back_up(&file, model_hash, text.as_bytes())
             .with_context(|| format!("cannot back up '{path}'; nothing was written"))?;
-        replace(&file, patched.text.as_bytes())
-            .with_context(|| format!("cannot write '{path}'"))?;
-        Ok(Written { patched, backup })
+        replace(&file, new.as_bytes()).with_context(|| format!("cannot write '{path}'"))?;
+        Ok((value, backup))
     }
 }
 

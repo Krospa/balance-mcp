@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/balance-mcp-core", "crates/balance-mcp"]
+members = ["crates/balance-mcp-core", "crates/balance-mcp-files", "crates/balance-mcp", "crates/balance-mcp-gui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,3 +19,7 @@ unwrap_used = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Tests simulate a lot; without this they take minutes.
+[profile.dev.package.balance-mcp-core]
+opt-level = 2

@@ -1,6 +1,6 @@
 # balance-mcp: Architecture Specification v2 (draft)
 
-Status: approved 2026-12-24. Milestones 1 to 3 are implemented.
+Status: approved 2026-12-24. Milestones 1 to 4 are implemented.
 
 ## 1. What it is
 
@@ -151,12 +151,13 @@ balance-mcp/
 ├── crates/
 │   ├── balance-mcp-core/     # library: no I/O, async, UI or MCP
 │   │   └── src/ model/ expr/ engine/ analysis/ patch/ report/
+│   ├── balance-mcp-files/    # library: reads and changes model files safely
 │   ├── balance-mcp/          # binary: CLI + MCP
-│   │   └── src/ cli/ mcp/ files/
-│   └── balance-mcp-gui/      # binary, milestone 4
+│   └── balance-mcp-gui/      # binary: desktop app
+│       └── src/ builder/ king/ views/ app document jobs text theme
 ├── models/                  # survivor, gacha, duel, idle (each with targets)
 ├── schema/model.schema.json # generated; gives editors autocomplete
-├── docs/                    # English first; docs/tr/ later
+├── docs/                    # English first; Turkish introduction in docs/tr/
 └── README.md CONTRIBUTING.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE
 ```
 
@@ -165,7 +166,7 @@ CLI, MCP and GUI are thin shells over the same `core` functions, so they cannot 
 **Dependencies** (stable versions on 2026-12-24)
 - Core: `serde`, `serde_json` (`preserve_order`), `schemars` 1.2, `rayon` 1.12, `rand` 0.10, `rand_xoshiro` 0.8, `libm`, `thiserror`
 - Binary: `clap` 4.6, `rmcp` 3.17, `tokio`, `anyhow`
-- GUI: `eframe` 0.38, `egui_plot` 0.39, `notify` 9, `rfd`
+- GUI: `eframe` 0.38 with OpenGL, `egui_plot` 0.39, `rfd`, `sys-locale`. Files are checked once a second, which needs no `notify`.
 
 Minimum Rust: 1.88 for core and CLI/MCP (`rmcp`), 1.95 for the GUI (`eframe`).
 
@@ -266,7 +267,10 @@ Each ends with `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -
 2. **MCP server.** Seven tools, patching, safety rules.
    *Done when:* a real MCP client completes describe → run → test → apply on the survivor model, and tests cover locked, out-of-bounds, stale-hash and outside-root rejections.
 3. **Analysis and public release.** Item impact and targets on it, sensitivity, `suggest_patch`, `diff`, `init`, idle model, docs, prebuilt binaries.
-4. **Desktop GUI.** Live sliders, charts, item table, run inspector, file watching. Turkish localisation starts here.
+4. **Desktop GUI.** Live sliders, charts, item table, run inspector, file watching, English and Turkish.
+   - *New model form*, for people who use neither AI nor JSON: numbers, stages, items and targets. Rules stay as the template has them.
+   - *Look:* a band in a deep shade of the portal's colour carries the verdict, the controls and the king in one pale ink. The window draws its own title bar with the menus in it, except on macOS. Charts are made of small square dots.
+   - *King:* hand-made ASCII drawings, played from `king/frames.txt`. Leaves through a portal when a test starts and returns when it is done. Results never wait for the animation, and it can be switched off.
 
 **Code rules:** no `unsafe` or `unwrap` in library code; public items documented; files over about 350 lines are a prompt to split, not a hard limit; every bug fix gets a test.
 
@@ -276,6 +280,7 @@ Each ends with `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -
 - External model adapter: drive a game's own headless build instead of a JSON model
 - CSV import for spreadsheet-based data
 - Browser version of the GUI
+- Visual rule editor
 
 ## 11. Decisions
 

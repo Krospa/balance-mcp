@@ -1,19 +1,25 @@
 # balance-mcp
 
+[Türkçe](docs/tr/README.md)
+
 Find out whether your game's numbers work before players do.
 
 balance-mcp is a Monte Carlo simulator for game balance. You describe a game's rules and numbers in one JSON file. It plays the game thousands of times in a fraction of a second and tells you whether it meets your design targets, with confidence intervals.
 
 It works for any game you can express as values that change over time: wave survival, gacha rates, turn-based combat, idle economies and more. It does not depend on a game engine.
 
-> **Status:** early development. The simulator, its analysis tools, the command line and the MCP server work. A desktop app is next. See the [specification](docs/SPEC.md).
+![The desktop app, with a changed number and its effect on the targets](docs/images/app.png)
+
+Use it in a desktop app, from an AI agent, or on the command line. All three run the same simulator, so they always agree.
+
+> **Status:** early development. See the [specification](docs/SPEC.md).
 
 ## Quick start
 
-You need [Rust](https://rustup.rs) 1.88 or newer.
+You need [Rust](https://rustup.rs) 1.88 or newer, or 1.95 for the desktop app.
 
 ```bash
-cargo build --release
+cargo build --release -p balance-mcp
 ./target/release/balance-mcp run models/survivor.json
 ```
 
@@ -32,6 +38,22 @@ The sample fails one target on purpose: lucky builds are too much stronger than 
 ```bash
 ./target/release/balance-mcp suggest models/survivor.json --only /items
 ```
+
+## Use the desktop app
+
+No AI and no JSON needed:
+
+```bash
+cargo run --release -p balance-mcp-gui
+```
+
+- **Make a model.** *File › New model…* starts from a template. Fill in the numbers, stages, items and targets in a form. *Edit › Model contents…* changes an open model the same way.
+- **Try numbers.** Drag a slider and see each target move at once, next to the saved version. The file changes only when you save, and saving over it leaves a backup.
+- **Ask why.** Tabs search for a fix, rank the numbers by effect, measure what each item is worth, compare strategies and replay a single run.
+
+The app follows a file that changes on disk, so it can stay open while an agent or an editor works on the model. It is in English and Turkish. The king can be told to stand still in the *View* menu.
+
+The form does not change rules, such as how damage is worked out. Those come from the template; write them in the file, or ask an agent to.
 
 ## Use it with an AI agent
 
@@ -123,4 +145,4 @@ Bots are not players. Results compare versions of your numbers; they do not pred
 
 ## Licence
 
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The desktop app includes the [Google Sans](https://github.com/googlefonts/googlesans) font under the [SIL Open Font License](crates/balance-mcp-gui/fonts/OFL.txt).

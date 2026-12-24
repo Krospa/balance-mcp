@@ -10,7 +10,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-- `balance-mcp-core` does no I/O. Files, terminal and MCP belong in `balance-mcp`.
+The desktop app needs Rust 1.95; the other crates have to work with 1.88.
+
+- `balance-mcp-core` does no I/O. Reading and writing models belongs in `balance-mcp-files`, terminal and MCP in `balance-mcp`, and the window in `balance-mcp-gui`.
+- The window's words are in `crates/balance-mcp-gui/src/text.rs`, in every language. A missing translation does not compile.
 - Do not allocate or lock inside a simulated run.
 - Every bug fix comes with a test.
 - If the model format changes, update `model_format.md` and run `cargo run -- schema > schema/model.schema.json`.

@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::analysis::{Interval, Sample, Sorted, TargetResult, Verdict, still_running, wilson};
-use crate::engine::{Budget, Limits, Settings, SimError};
+use crate::engine::{Batch, Budget, Limits, Settings, SimError};
 use crate::model::{Model, Target};
 
 pub use compare::{Comparison, Difference, TargetChange, TargetValue};
@@ -96,9 +96,21 @@ impl Report {
     /// Fails if a simulation fails. The time limit covers all of them; a target
     /// on items needs one extra simulation per item.
     pub fn run(model: &Model, settings: &Settings, limits: &Limits) -> Result<Self, SimError> {
+        Ok(Self::run_with_batch(model, settings, limits)?.0)
+    }
+
+    /// Like [`run`](Self::run), but also returns the results of each run.
+    ///
+    /// # Errors
+    /// The same as for [`run`](Self::run).
+    pub fn run_with_batch(
+        model: &Model,
+        settings: &Settings,
+        limits: &Limits,
+    ) -> Result<(Self, Batch), SimError> {
         let budget = Budget::new(limits);
         let sample = Sample::take(model, settings, &budget)?;
-        Ok(Self::new(model, &sample))
+        Ok((Self::new(model, &sample), sample.batch))
     }
 
     pub(crate) fn new(model: &Model, sample: &Sample) -> Self {

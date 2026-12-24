@@ -10,13 +10,13 @@ use self::args::{
     ApplyArgs, ImpactArgs, InspectArgs, ModelArgs, PatchArgs, PoliciesArgs, Receipt, RunArgs,
     SensitivityArgs, SuggestArgs, Validation,
 };
-use crate::files::Folder;
 use anyhow::{Context, Result};
 use balance_mcp_core::{
     Comparison, Description, ItemImpacts, Limits, Model, PolicyTable, Report, Sensitivity,
     Settings, Suggestions, Trace, compare_policies, inspect, item_impact, patch, sensitivity,
     suggest_patch,
 };
+use balance_mcp_files::Folder;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};

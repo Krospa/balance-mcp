@@ -1,0 +1,18 @@
+[package]
+name = "balance-mcp-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Safe reading and writing of balance-mcp model files"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+balance-mcp-core = { version = "0.1.0", path = "../balance-mcp-core" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

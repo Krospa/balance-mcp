@@ -135,3 +135,24 @@ fn backups_are_never_overwritten() {
     let first = fs::read_to_string(folder.root.join(format!("m.json.{old}.bak")));
     assert_eq!(first.unwrap(), MODEL);
 }
+
+#[test]
+fn a_rewrite_needs_a_valid_model_and_keeps_a_backup() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("m.json");
+    fs::write(&file, MODEL).unwrap();
+    let hash = Model::from_json(MODEL).unwrap().hash().to_string();
+    let files = Folder::new(folder.path()).unwrap();
+    assert!(files.rewrite("m.json", &hash, "{}").is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), MODEL);
+
+    let new = MODEL.replace("\"max_steps\": 5", "\"max_steps\": 6");
+    let backup = files.rewrite("m.json", &hash, &new).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), new);
+    assert_eq!(
+        fs::read_to_string(folder.path().join(backup)).unwrap(),
+        MODEL
+    );
+    // The file is no longer the version that the caller saw.
+    assert!(files.rewrite("m.json", &hash, MODEL).is_err());
+}

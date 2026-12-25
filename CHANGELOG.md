@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Windows programs show their name and version under *Properties › Details*
+- Code signing policy, and how to uninstall
+
 ## 0.5.0 - 2026-12-25
 
 The first public release. Downloads contain the desktop app and the command, for Windows, macOS and Linux.

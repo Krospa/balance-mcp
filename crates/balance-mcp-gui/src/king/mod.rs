@@ -210,6 +210,11 @@ impl King {
         self.act != Act::Idle
     }
 
+    /// Whether the king is on the way out or beyond the portal.
+    pub fn is_leaving(&self) -> bool {
+        matches!(self.act, Act::Leave | Act::Away)
+    }
+
     fn begin(&mut self, act: Act, now: f64) {
         self.act = act;
         self.since = now;

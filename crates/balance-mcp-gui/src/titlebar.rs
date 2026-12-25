@@ -132,11 +132,11 @@ fn window_buttons(ui: &mut Ui, bar: Rect, maximized: bool) -> f32 {
         });
         let painter = ui.painter();
         let over = response.hovered() || response.has_focus();
-        if over {
-            let fill = if i == 0 { theme::CLOSE } else { theme::HOVERED };
-            painter.rect_filled(rect, 0, fill);
+        let part = ui.ctx().animate_bool(response.id, over);
+        if i == 0 {
+            painter.rect_filled(rect, 0, theme::CLOSE.gamma_multiply(part));
         }
-        let color = if over { Color32::WHITE } else { theme::ASH };
+        let color = theme::ASH.lerp_to_gamma(Color32::WHITE, part);
         let line = Stroke::new(1.0, color);
         let icon = Rect::from_center_size(rect.center().round(), vec2(10.0, 10.0));
         match i {

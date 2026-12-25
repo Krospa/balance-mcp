@@ -13,6 +13,8 @@ use crate::builder::{Builder, Finish};
 use crate::document::Document;
 use crate::jobs::{Done, Jobs, Measured, Outcome, Task};
 use crate::king::{King, Mood};
+use crate::liquid::Liquid;
+use crate::soft::{self, Light};
 use crate::text::{Language, Text};
 
 /// What is remembered between sessions.
@@ -111,6 +113,8 @@ pub struct App {
     pub policy: Option<String>,
     pub tab: Tab,
     pub king: King,
+    pub liquid: Liquid,
+    light: Light,
     /// Results for the numbers as they are now, or were a moment ago.
     pub now: Option<Box<Measured>>,
     /// Results for the saved numbers.
@@ -158,6 +162,8 @@ impl App {
             policy: None,
             tab: Tab::Results,
             king: King::new(),
+            liquid: Liquid::new(),
+            light: Light::default(),
             now: None,
             baseline: None,
             took: 0.0,
@@ -214,12 +220,14 @@ impl App {
         self.watch_file(time);
         self.read_input(&ctx);
 
+        soft::set_enabled(&ctx, self.prefs.animate);
         self.title_bar(ui);
         self.stage(ui);
         self.notice_bar(ui);
         self.numbers_panel(ui);
         self.center(ui);
         self.dialogs(&ctx);
+        self.light.shine(&ctx);
         crate::titlebar::resize_edges(&ctx);
 
         for action in std::mem::take(&mut self.actions) {

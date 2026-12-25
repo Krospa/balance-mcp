@@ -58,7 +58,7 @@ texts! {
     undo_all: "Undo all", "Tümünü geri al";
     undo_one: "Back to the saved value", "Kayıtlı değere dön";
     model_files: "Model files", "Model dosyaları";
-    animation: "Animate the king", "Kralı canlandır";
+    animation: "Animations", "Animasyonlar";
     missed_these: "Missed:", "Tutmayan:";
     runs_in: "runs in", "oyun,";
     runs: "Runs", "Oyun sayısı";

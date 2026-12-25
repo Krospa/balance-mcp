@@ -51,7 +51,7 @@ cargo run --release -p balance-mcp-gui
 - **Try numbers.** Drag a slider and see each target move at once, next to the saved version. The file changes only when you save, and saving over it leaves a backup.
 - **Ask why.** Tabs search for a fix, rank the numbers by effect, measure what each item is worth, compare strategies and replay a single run.
 
-The app follows a file that changes on disk, so it can stay open while an agent or an editor works on the model. It is in English and Turkish. The king can be told to stand still in the *View* menu.
+The app follows a file that changes on disk, so it can stay open while an agent or an editor works on the model. It is in English and Turkish. Animations can be switched off in the *View* menu.
 
 The form does not change rules, such as how damage is worked out. Those come from the template; write them in the file, or ask an agent to.
 

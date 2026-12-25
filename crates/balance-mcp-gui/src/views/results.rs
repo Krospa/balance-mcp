@@ -9,6 +9,7 @@ use super::numbers::readable;
 use super::range;
 use crate::app::App;
 use crate::jobs::Measured;
+use crate::soft;
 use crate::text::Text;
 use crate::theme;
 
@@ -58,7 +59,7 @@ impl App {
     pub fn results(&mut self, ui: &mut Ui) {
         let text = self.text();
         let Some(now) = self.now.take() else {
-            ui.spinner();
+            soft::loader(ui, 36.0);
             return;
         };
         let edited = self.document.is_edited();
@@ -109,15 +110,16 @@ impl App {
         }
         let index = self.view.metric.min(metrics.len() - 1);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(text.spread).strong());
+            let label = ui.label(RichText::new(text.spread).strong());
             let name = metrics.get_index(index).map_or("", |m| m.0.as_str());
-            ComboBox::from_id_salt("metric")
+            let list = ComboBox::from_id_salt("metric")
                 .selected_text(readable(name))
                 .show_ui(ui, |ui| {
                     for (i, name) in metrics.keys().enumerate() {
                         ui.selectable_value(&mut self.view.metric, i, readable(name));
                     }
                 });
+            list.response.labelled_by(label.id);
         });
         let stale = |s: &Spread| s.metric != index;
         if self.view.spread.as_ref().is_none_or(stale) {

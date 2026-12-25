@@ -12,6 +12,7 @@ use eframe::egui::{self, RichText, Ui};
 
 use crate::app::{Action, App, Notice, Tab};
 use crate::jobs::Task;
+use crate::soft;
 use crate::text::Text;
 use crate::theme;
 
@@ -58,8 +59,8 @@ impl App {
             self.actions.push(Action::Run);
         }
         ui.add_space(12.0);
-        ui.label(text.runs);
-        egui::ComboBox::from_id_salt("runs")
+        let label = ui.label(text.runs);
+        let list = egui::ComboBox::from_id_salt("runs")
             .selected_text(text.number(self.prefs.runs as f64))
             .show_ui(ui, |ui| {
                 for runs in [1_000, 5_000, 20_000, 50_000, 200_000] {
@@ -67,8 +68,9 @@ impl App {
                     ui.selectable_value(&mut self.prefs.runs, runs, label);
                 }
             });
+        list.response.labelled_by(label.id);
         if self.document.about.policies.len() > 1 {
-            ui.label(text.bot);
+            let label = ui.label(text.bot);
             let policies = &self.document.about.policies;
             let mut chosen = self.policy.clone().unwrap_or_else(|| policies[0].clone());
             egui::ComboBox::from_id_salt("policy")
@@ -80,12 +82,14 @@ impl App {
                     }
                 })
                 .response
+                .labelled_by(label.id)
                 .on_hover_text(text.bot_hint);
             let default = chosen == policies[0];
             self.policy = (!default).then_some(chosen);
         }
-        ui.label(text.seed);
+        let label = ui.label(text.seed);
         ui.add(egui::DragValue::new(&mut self.seed).speed(0.1))
+            .labelled_by(label.id)
             .on_hover_text(text.seed_hint);
         if before != (self.prefs.runs, self.seed, self.policy.clone()) {
             self.actions.push(Action::Refresh);
@@ -118,6 +122,7 @@ impl App {
         egui::CentralPanel::default().frame(page).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 22.0;
+                let mut chosen = None;
                 for (tab, name) in [
                     (Tab::Results, text.tab_results),
                     (Tab::Suggest, text.tab_suggest),
@@ -126,9 +131,16 @@ impl App {
                     (Tab::Policies, text.tab_policies),
                     (Tab::Run, text.tab_run),
                 ] {
-                    if theme::tab(ui, self.tab == tab, name).clicked() {
+                    let response = theme::tab(ui, self.tab == tab, name);
+                    if response.clicked() {
                         self.tab = tab;
                     }
+                    if self.tab == tab {
+                        chosen = Some(response.rect);
+                    }
+                }
+                if let Some(rect) = chosen {
+                    underline(ui, rect);
                 }
             });
             ui.add_space(12.0);
@@ -138,6 +150,9 @@ impl App {
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     ui.set_max_width(ui.available_width() - 14.0);
+                    let shown = soft::fade(ui.ctx(), "page", self.tab);
+                    ui.multiply_opacity(shown);
+                    ui.add_space(12.0 * (1.0 - shown));
                     match self.tab {
                         Tab::Results => self.results(ui),
                         Tab::Items => self.items(ui),
@@ -170,7 +185,7 @@ impl App {
                 self.actions.push(Action::Analyse(task));
             }
             if !idle {
-                ui.spinner();
+                soft::loader(ui, 20.0);
                 ui.label(text.working);
             } else if found_at.is_some_and(|revision| revision != self.revision) {
                 ui.label(RichText::new(text.outdated).color(theme::UNCLEAR));
@@ -178,6 +193,20 @@ impl App {
         });
         ui.add_space(6.0);
     }
+}
+
+/// The line under the chosen tab, which slides from one to the next.
+fn underline(ui: &Ui, tab: egui::Rect) {
+    let time = 1.5 * ui.style().animation_time;
+    let slide = |name: &str, to: f32| {
+        let id = ui.scope_id().with(("underline", name));
+        ui.ctx().animate_value_with_time(id, to, time)
+    };
+    let line = egui::Rect::from_x_y_ranges(
+        slide("left", tab.left())..=slide("right", tab.right()),
+        tab.bottom() - 3.0..=tab.bottom(),
+    );
+    ui.painter().rect_filled(line, 0, theme::PORTAL);
 }
 
 /// A range such as "20% to 35%" in words.

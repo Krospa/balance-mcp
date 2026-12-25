@@ -95,7 +95,7 @@
     "models": {
       "type": "directory",
       "title": "Models folder",
-      "description": "The folder with your model files. Claude can read models only from here.",
+      "description": "The folder with your model files. Claude can read models only from here. Use the button to choose it; a typed path has to be the full one.",
       "required": true
     },
     "allow_write": {

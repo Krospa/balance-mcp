@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The Windows programs show their name and version under *Properties › Details*
+- The Windows programs start without the Visual C++ Redistributable
 - Code signing policy, and how to uninstall
 
 ## 0.5.0 - 2026-12-25

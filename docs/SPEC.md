@@ -172,6 +172,7 @@ balance-mcp/
 │       └── src/ builder/ king/ views/ app document jobs liquid quips soft text theme
 ├── models/                  # survivor, gacha, duel, idle, roguelite (each with targets)
 ├── schema/model.schema.json # generated; gives editors autocomplete
+├── packaging/mcpb/          # one-click extension for the Claude desktop app
 ├── docs/                    # English first; Turkish introduction in docs/tr/
 └── README.md CONTRIBUTING.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE
 ```
@@ -218,7 +219,7 @@ These numbers are from the sample as it was in milestone 1. The original measure
 
 ## 7. MCP server
 
-`balance-mcp serve --root <dir> [--allow-write]`, over stdio. Logs go to stderr only.
+`balance-mcp serve --root <dir> [--allow-write]`, over stdio. Logs go to stderr only. The `.mcpb` extension starts the same command, with the folder and the switch for writing chosen in the Claude desktop app.
 
 | Tool | Purpose |
 |---|---|

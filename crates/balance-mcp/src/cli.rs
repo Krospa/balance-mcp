@@ -100,7 +100,9 @@ enum Command {
         #[arg(long, default_value = ".")]
         root: PathBuf,
         /// Also let agents write patches to model files in that folder.
-        #[arg(long)]
+        // The Claude extension passes its switch as `=true` or `=false`.
+        #[arg(long, num_args = 0..=1, require_equals = true, default_value_t = false,
+              default_missing_value = "true", action = clap::ArgAction::Set)]
         allow_write: bool,
     },
     /// Print the JSON Schema of model files.

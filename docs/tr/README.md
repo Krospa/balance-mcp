@@ -39,7 +39,13 @@ Form kuralları, örneğin hasarın nasıl hesaplandığını değiştirmez. Kur
 
 ## Yapay zekâ ile
 
-balance-mcp bir [MCP](https://modelcontextprotocol.io) sunucusudur. Claude Code için:
+balance-mcp bir [MCP](https://modelcontextprotocol.io) sunucusudur. Claude masaüstü uygulamasında ayar dosyasıyla uğraşman gerekmez:
+
+1. [Son sürümden](https://github.com/Krospa/balance-mcp/releases/latest) sistemine uygun `.mcpb` dosyasını indir. Windows için `x86_64-pc-windows-msvc.mcpb`, macOS için `aarch64-apple-darwin.mcpb` veya `x86_64-apple-darwin.mcpb`.
+2. Çift tıkla ya da *Ayarlar › Uzantılar* sayfasına sürükle, sonra kur.
+3. Modellerinin klasörünü seç. *Let Claude save changes* seçeneğini yalnızca Claude'un değişiklik kaydetmesini istiyorsan aç.
+
+Claude Code için:
 
 ```bash
 claude mcp add balance-mcp -- /yol/balance-mcp serve --root /yol/models
@@ -47,7 +53,7 @@ claude mcp add balance-mcp -- /yol/balance-mcp serve --root /yol/models
 
 Sonra örneğin şunu sor: *"survivor.json hangi hedefleri tutturamıyor, bunu düzelten en küçük değişiklik ne?"*
 
-Yapay zekâ varsayılan olarak yalnızca okuyabilir. Değişiklik kaydedebilmesi için `--allow-write` ekle. O zaman bile yalnızca ayarlanabilir diye işaretlediğin sayıları, senin sınırların içinde değiştirebilir. Her değişiklik yedek bırakır.
+Yapay zekâ varsayılan olarak yalnızca okuyabilir. Değişiklik kaydedebilmesi için `--allow-write` ekle veya uzantıdaki seçeneği aç. O zaman bile yalnızca ayarlanabilir diye işaretlediğin sayıları, senin sınırların içinde değiştirebilir. Her değişiklik yedek bırakır.
 
 ## Komut satırı
 

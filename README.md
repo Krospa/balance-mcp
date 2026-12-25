@@ -65,13 +65,19 @@ The form does not change rules, such as how damage is worked out. Those come fro
 
 balance-mcp is an [MCP](https://modelcontextprotocol.io) server. An agent can read your targets, simulate, look into odd runs and test changes without touching the file.
 
+In the Claude desktop app, no setup file is needed:
+
+1. Download the `.mcpb` file for your system from the [latest release](https://github.com/Krospa/balance-mcp/releases/latest): `x86_64-pc-windows-msvc.mcpb` for Windows, `aarch64-apple-darwin.mcpb` or `x86_64-apple-darwin.mcpb` for macOS.
+2. Double-click it, or drag it into *Settings › Extensions*, and choose *Install*.
+3. Choose the folder with your models. Turn on *Let Claude save changes* only if you want that.
+
 With Claude Code:
 
 ```bash
 claude mcp add balance-mcp -- /path/to/balance-mcp serve --root /path/to/models
 ```
 
-With clients that use a JSON file, such as Claude Desktop:
+With other clients that use a JSON file:
 
 ```json
 {
@@ -86,7 +92,7 @@ With clients that use a JSON file, such as Claude Desktop:
 
 Then ask, for example: *"Which targets does survivor.json miss, and what is the smallest change that fixes it?"*
 
-Agents can only read by default. Add `--allow-write` to let them save changes. Even then they can change only numbers you marked as tunable, within your bounds, and every change leaves a backup.
+Agents can only read by default. Add `--allow-write`, or turn on the switch in the extension, to let them save changes. Even then they can change only numbers you marked as tunable, within your bounds, and every change leaves a backup.
 
 | Tool | Purpose |
 |---|---|

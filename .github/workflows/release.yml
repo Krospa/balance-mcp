@@ -47,12 +47,19 @@ jobs:
             cp "target/${{ matrix.target }}/release/balance-mcp" "target/${{ matrix.gui || matrix.target }}/release/balance-mcp-gui" "$name"
             tar czf "$name.tar.gz" "$name"
           fi
+      - name: Pack the extension for the Claude desktop app
+        if: runner.os != 'Linux'
+        run: |
+          program="target/${{ matrix.target }}/release/balance-mcp"
+          if [ "$RUNNER_OS" = Windows ]; then program="$program.exe"; fi
+          packaging/mcpb/pack.sh "$program" "balance-mcp-$GITHUB_REF_NAME-${{ matrix.target }}.mcpb"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
           path: |
             balance-mcp-*.zip
             balance-mcp-*.tar.gz
+            balance-mcp-*.mcpb
           if-no-files-found: error
 
   draft:

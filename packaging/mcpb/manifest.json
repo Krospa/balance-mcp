@@ -1,0 +1,109 @@
+{
+  "manifest_version": "0.3",
+  "name": "balance-mcp",
+  "display_name": "balance-mcp",
+  "version": "0.0.0",
+  "description": "Test whether your game's numbers work, by simulating thousands of runs.",
+  "long_description": "Describe a game's rules and numbers in a JSON file. Claude can then simulate it thousands of times, check your design targets, find out what a number or an item is worth, and suggest the smallest change that meets every target.\n\nEverything runs on your computer. Claude can only read the folder you choose, unless you allow it to save changes.",
+  "author": {
+    "name": "balance-mcp contributors",
+    "url": "https://github.com/Krospa/balance-mcp"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Krospa/balance-mcp.git"
+  },
+  "documentation": "https://github.com/Krospa/balance-mcp#readme",
+  "support": "https://github.com/Krospa/balance-mcp/issues",
+  "icon": "icon.png",
+  "license": "MIT OR Apache-2.0",
+  "keywords": [
+    "game design",
+    "balance",
+    "simulation",
+    "monte carlo"
+  ],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/balance-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/balance-mcp",
+      "args": [
+        "serve",
+        "--root",
+        "${user_config.models}",
+        "--allow-write=${user_config.allow_write}"
+      ],
+      "env": {},
+      "platform_overrides": {
+        "win32": {
+          "command": "${__dirname}/server/balance-mcp.exe"
+        }
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "model_format",
+      "description": "Explain the file format, so that Claude can write a model for your game"
+    },
+    {
+      "name": "validate_model",
+      "description": "List every problem in a model"
+    },
+    {
+      "name": "describe_model",
+      "description": "Show targets, policies, metrics and tunable numbers"
+    },
+    {
+      "name": "run_sim",
+      "description": "Simulate and check the targets"
+    },
+    {
+      "name": "test_patch",
+      "description": "Compare before and after without saving"
+    },
+    {
+      "name": "inspect_run",
+      "description": "Replay one run in detail"
+    },
+    {
+      "name": "compare_policies",
+      "description": "Play with every bot policy or player profile"
+    },
+    {
+      "name": "item_impact",
+      "description": "Measure what each item is worth"
+    },
+    {
+      "name": "sensitivity",
+      "description": "Rank the numbers by their effect on a target"
+    },
+    {
+      "name": "suggest_patch",
+      "description": "Search for the smallest change that meets every target"
+    }
+  ],
+  "tools_generated": true,
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin"
+    ]
+  },
+  "user_config": {
+    "models": {
+      "type": "directory",
+      "title": "Models folder",
+      "description": "The folder with your model files. Claude can read models only from here.",
+      "required": true
+    },
+    "allow_write": {
+      "type": "boolean",
+      "title": "Let Claude save changes",
+      "description": "Claude may then change numbers you marked as tunable, within your bounds. Every change leaves a backup.",
+      "default": false,
+      "required": false
+    }
+  }
+}

@@ -316,3 +316,35 @@ async fn a_closed_shop_is_a_warning() {
     assert_eq!(result["issues"], json!([]));
     assert_eq!(result["warnings"][0]["pointer"], "/shop");
 }
+
+/// The one-click extension for the Claude desktop app starts the server the
+/// way its manifest says, with the switch for writing off and on.
+#[tokio::test]
+async fn the_claude_extension_matches_the_server() {
+    let manifest = include_str!("../../../packaging/mcpb/manifest.json");
+    let manifest: Value = serde_json::from_str(manifest).unwrap();
+    let mut listed: Vec<&str> = manifest["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    listed.sort_unstable();
+
+    let folder = sandbox();
+    for write in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_balance-mcp"));
+        for arg in manifest["server"]["mcp_config"]["args"].as_array().unwrap() {
+            let arg = arg.as_str().unwrap();
+            command.arg(
+                arg.replace("${user_config.models}", folder.path().to_str().unwrap())
+                    .replace("${user_config.allow_write}", &write.to_string()),
+            );
+        }
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let mut names = tool_names(&client).await;
+        assert_eq!(names.contains(&"apply_patch".to_owned()), write);
+        names.retain(|n| n != "apply_patch");
+        assert_eq!(names, listed);
+    }
+}

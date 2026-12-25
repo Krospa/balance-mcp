@@ -14,7 +14,7 @@ The desktop app needs Rust 1.95; the other crates have to work with 1.88.
 
 - `balance-mcp-core` does no I/O. Reading and writing models belongs in `balance-mcp-files`, terminal and MCP in `balance-mcp`, and the window in `balance-mcp-gui`.
 - The window's words are in `crates/balance-mcp-gui/src/text.rs`, in every language. A missing translation does not compile.
-- `packaging/mcpb` holds the extension for the Claude desktop app. A new tool also goes into its `manifest.json`; a test compares the two.
+- `packaging/mcpb` holds the extension for the Claude desktop app. A new tool also goes into its `manifest.json`; a test compares the two. `check.mjs` there tries a finished extension; the release workflow runs it, also for pull requests that change the packaging.
 - Do not allocate or lock inside a simulated run.
 - Every bug fix comes with a test.
 - If the model format changes, update `model_format.md` and run `cargo run -- schema > schema/model.schema.json`.

@@ -173,7 +173,7 @@ balance-mcp/
 ├── models/                  # survivor, gacha, duel, idle, roguelite (each with targets)
 ├── schema/model.schema.json # generated; gives editors autocomplete
 ├── packaging/mcpb/          # one-click extension for the Claude desktop app
-├── packaging/windows/       # icon of the Windows programs
+├── packaging/windows/       # icon, name and version of the Windows programs
 ├── docs/                    # English first; Turkish introduction in docs/tr/
 └── README.md CONTRIBUTING.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE
 ```

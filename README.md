@@ -167,6 +167,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for tests and pull requests.
 
 Bots are not players. Results compare versions of your numbers; they do not predict real win rates. Movement, aim and skill are not simulated, so stand in for them with a parameter, such as "average targets hit".
 
+## Uninstall
+
+Delete the folder you unpacked. The desktop app keeps its settings in `%APPDATA%\balance-mcp` on Windows, `~/Library/Application Support/balance-mcp` on macOS and `~/.local/share/balance-mcp` on Linux. Remove the extension under *Settings › Extensions* in the Claude desktop app.
+
+## Code signing policy
+
+Releases are not signed yet. The [code signing policy](docs/code-signing.md) says how they are built, who approves them and that the programs send no data anywhere by themselves.
+
 ## Licence
 
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The desktop app includes the [Google Sans](https://github.com/googlefonts/googlesans) font under the [SIL Open Font License](crates/balance-mcp-gui/fonts/OFL.txt). The licences of the libraries in the programs are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

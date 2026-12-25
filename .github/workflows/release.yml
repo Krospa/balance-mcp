@@ -5,12 +5,16 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Changes to the packaging are tried out, without a draft.
+  pull_request:
+    paths: [".github/workflows/release.yml", "packaging/**", ".cargo/**"]
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'trial' }}
 
 jobs:
   build:
@@ -29,6 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check that the tag matches the version in Cargo.toml
+        if: github.ref_type == 'tag'
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} --target ${{ matrix.gui || matrix.target }} && rustup default stable
       - run: cargo test --locked --workspace
@@ -36,7 +41,7 @@ jobs:
       - run: cargo build --locked --release --target ${{ matrix.gui || matrix.target }} -p balance-mcp-gui
       - name: Pack
         run: |
-          name="balance-mcp-$GITHUB_REF_NAME-${{ matrix.target }}"
+          name="balance-mcp-$VERSION-${{ matrix.target }}"
           mkdir "$name"
           cp -r models schema README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md docs "$name"
           cp crates/balance-mcp-gui/fonts/OFL.txt "$name/LICENSE-FONT"
@@ -52,7 +57,23 @@ jobs:
         run: |
           program="target/${{ matrix.target }}/release/balance-mcp"
           if [ "$RUNNER_OS" = Windows ]; then program="$program.exe"; fi
-          packaging/mcpb/pack.sh "$program" "balance-mcp-$GITHUB_REF_NAME-${{ matrix.target }}.mcpb"
+          packaging/mcpb/pack.sh "$program" "balance-mcp-$VERSION-${{ matrix.target }}.mcpb"
+      # A program can be built and still not start, so use what people download.
+      - name: Try the packages
+        run: |
+          name="balance-mcp-$VERSION-${{ matrix.target }}"
+          mkdir "$RUNNER_TEMP/try"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x "$name.zip" "-o$RUNNER_TEMP/try"
+            if grep -lai vcruntime140 "$RUNNER_TEMP/try/$name"/*.exe; then
+              echo "These programs need the Visual C++ Redistributable" && exit 1
+            fi
+          else
+            tar xzf "$name.tar.gz" -C "$RUNNER_TEMP/try"
+          fi
+          "$RUNNER_TEMP/try/$name/balance-mcp" --version
+          "$RUNNER_TEMP/try/$name/balance-mcp" validate "$RUNNER_TEMP/try/$name/models/survivor.json"
+          if [ -f "$name.mcpb" ]; then node packaging/mcpb/check.mjs "$name.mcpb" models; fi
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
@@ -64,6 +85,7 @@ jobs:
 
   draft:
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write

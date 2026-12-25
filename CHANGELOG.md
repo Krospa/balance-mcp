@@ -5,6 +5,7 @@
 The first public release. Downloads contain the desktop app and the command, for Windows, macOS and Linux.
 
 - One-click extension (`.mcpb`) for the Claude desktop app on Windows and macOS
+- The Windows programs have an icon
 - Desktop app with live sliders, charts, all analysis tools, a run inspector and an ASCII king who goes and does the testing
 - A model dropped on the window opens, and other colours splash over the band. A notch at its top, like a hanging drop, shows the place and opens the file dialog on a click
 - Game-themed quips in the desktop app while a test runs and about its result

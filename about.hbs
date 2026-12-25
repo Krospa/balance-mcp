@@ -1,0 +1,15 @@
+# Third-party licences
+
+The programs contain the libraries below. The Google Sans font has its own licence, in `crates/balance-mcp-gui/fonts/OFL.txt` (`LICENSE-FONT` in downloads).
+{{#each licenses}}
+
+## {{{name}}}
+
+{{#each used_by}}
+- [{{{crate.name}}} {{{crate.version}}}]({{#if crate.repository}}{{{crate.repository}}}{{else}}https://crates.io/crates/{{{crate.name}}}{{/if}})
+{{/each}}
+
+```text
+{{{text}}}
+```
+{{/each}}

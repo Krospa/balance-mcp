@@ -1,5 +1,7 @@
 //! What the tools take, and two results that the core does not define.
 
+use std::collections::BTreeMap;
+
 use balance_mcp_core::{Applied, Change, Issue, Settings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -130,6 +132,8 @@ pub struct Validation {
     pub model_hash: Option<String>,
     /// Every problem found.
     pub issues: Vec<Issue>,
+    /// Probable mistakes in a valid model. They do not stop a simulation.
+    pub warnings: Vec<Issue>,
 }
 
 /// Result of writing a patch.
@@ -139,6 +143,11 @@ pub struct Receipt {
     pub model_hash: String,
     /// The changes that were written.
     pub changes: Vec<Applied>,
+    /// Changed params that some policies replace with a value of their own, with
+    /// the names of those policies. The change has no effect on them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(default)]
+    pub fixed_by_profile: BTreeMap<String, Vec<String>>,
     /// Name of the backup of the old version, next to the model.
     pub backup: String,
 }

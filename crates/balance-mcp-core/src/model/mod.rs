@@ -3,6 +3,7 @@
 mod compile;
 mod number;
 mod program;
+mod shop;
 mod targets;
 mod tunable;
 
@@ -14,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 pub use number::Number;
 pub(crate) use program::{Action, Offer, Program};
+pub(crate) use shop::{Goal, Pick, Stage, Upgrade};
 pub use targets::{Measure, Quantity, Target};
 pub use tunable::Tunable;
 
@@ -59,6 +61,9 @@ impl ModelError {
 #[derive(Debug, Clone)]
 pub struct Model {
     pub(crate) program: Program,
+    /// Per policy, the program with that policy's params, if it replaces any.
+    /// Params are constants in compiled code, so runs pay nothing for this.
+    variants: Vec<Option<Program>>,
     hash: String,
     name: Option<String>,
     description: Option<String>,
@@ -92,8 +97,15 @@ impl Model {
         let file: ModelFile =
             serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_str(text))
                 .map_err(|e| ModelError::one(pointer_from_path(e.path()), e.inner().to_string()))?;
-        let program = compile::compile(&file).map_err(|issues| ModelError { issues })?;
+        let compile =
+            |policy| compile::compile(&file, policy).map_err(|issues| ModelError { issues });
+        let program = compile(None)?;
+        let variants = program.policies.iter().map(|policy| {
+            let replaces = !policy.overrides.is_empty();
+            replaces.then(|| compile(Some(policy))).transpose()
+        });
         Ok(Self {
+            variants: variants.collect::<Result<_, _>>()?,
             program,
             hash: content_hash(&value),
             tunables: tunable::collect(&file),
@@ -125,7 +137,64 @@ impl Model {
 
     /// Policy names in file order. The first is the default.
     pub fn policies(&self) -> impl Iterator<Item = &str> {
-        self.program.policies.iter().map(|(name, _)| name.as_str())
+        self.program.policies.iter().map(|p| p.name.as_str())
+    }
+
+    /// Params that a policy replaces, with the value it uses. Empty for an
+    /// unknown policy.
+    pub fn overrides(&self, policy: &str) -> IndexMap<String, f64> {
+        let policy = self.program.policies.iter().find(|p| p.name == policy);
+        policy.map_or_else(IndexMap::new, |p| p.overrides.iter().cloned().collect())
+    }
+
+    /// Which of these paths are params that some policies replace, with the
+    /// names of those policies.
+    pub fn fixed_by_profile<'p>(
+        &self,
+        paths: impl Iterator<Item = &'p str>,
+    ) -> IndexMap<String, Vec<String>> {
+        let replacing = |path: &str| -> Vec<String> {
+            let replaces = |(name, _): &(String, f64)| param_path(name) == path;
+            let policies = self.program.policies.iter();
+            policies
+                .filter(|p| p.overrides.iter().any(replaces))
+                .map(|p| p.name.clone())
+                .collect()
+        };
+        paths
+            .map(|path| (path.to_owned(), replacing(path)))
+            .filter(|(_, policies)| !policies.is_empty())
+            .collect()
+    }
+
+    /// The program that a policy, given by its position, plays.
+    pub(crate) fn program_for(&self, policy: usize) -> &Program {
+        let variant = self.variants.get(policy).and_then(Option::as_ref);
+        variant.unwrap_or(&self.program)
+    }
+
+    /// Upgrade names in file order.
+    pub fn upgrades(&self) -> impl Iterator<Item = &str> {
+        self.program.shop.upgrades.iter().map(|u| u.name.as_str())
+    }
+
+    /// Whether there is a shop that no rule opens, so that nobody can buy anything.
+    pub fn has_closed_shop(&self) -> bool {
+        let mut actions = self.program.rules.iter().flat_map(|r| &r.actions);
+        !self.program.shop.upgrades.is_empty() && !actions.any(|a| matches!(a, Action::Shop))
+    }
+
+    /// Things that are allowed but are probably mistakes.
+    pub fn warnings(&self) -> Vec<Issue> {
+        let mut warnings = Vec::new();
+        if self.has_closed_shop() {
+            warnings.push(Issue::new(
+                "/shop",
+                "no rule opens the shop, so nothing can be bought; \
+                 add { \"op\": \"shop\" } to the actions of a rule",
+            ));
+        }
+        warnings
     }
 
     /// Metric names in file order.
@@ -172,6 +241,16 @@ pub fn file_schema() -> serde_json::Value {
 fn content_hash(value: &serde_json::Value) -> String {
     let digest = Sha256::digest(value.to_string().as_bytes());
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// JSON Pointer of a param.
+pub(crate) fn param_path(name: &str) -> String {
+    format!("/params/{}", escape(name))
+}
+
+/// JSON Pointer of the price of a tier, counted from 0.
+pub(crate) fn cost_path(upgrade: &str, tier: usize) -> String {
+    format!("/shop/{}/costs/{tier}", escape(upgrade))
 }
 
 pub(crate) fn escape(key: &str) -> String {
@@ -225,9 +304,12 @@ pub(crate) struct ModelFile {
     /// Things the bot can pick from an offer.
     #[serde(default)]
     items: IndexMap<String, ItemFile>,
+    /// Upgrades that are bought tier by tier. Read the owned level as `shop.name`.
+    #[serde(default)]
+    shop: IndexMap<String, shop::UpgradeFile>,
     /// What happens each step, from top to bottom.
     rules: Vec<RuleFile>,
-    /// How the bot picks. The first is the default.
+    /// Kinds of players: how the bot picks and buys. The first is the default.
     #[serde(default)]
     policies: IndexMap<String, PolicyFile>,
     /// One number per run.
@@ -302,6 +384,8 @@ enum ActionFile {
     Add { target: String, value: Source },
     /// Offer different items, of which the bot takes one.
     Offer { count: u32 },
+    /// Open the shop, where the bot buys as its policy says.
+    Shop {},
     /// End the run.
     End { outcome: String },
 }
@@ -311,6 +395,11 @@ enum ActionFile {
 struct PolicyFile {
     /// Pick the option that makes this highest. Random if left out.
     maximize: Option<Source>,
+    /// Params that differ for this kind of player, such as a skill.
+    #[serde(default)]
+    params: IndexMap<String, f64>,
+    /// What to buy when the shop opens: stages that follow each other.
+    buy: Option<Vec<shop::StageFile>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

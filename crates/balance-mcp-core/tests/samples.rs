@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use balance_mcp_core::{Limits, Model, Report, Settings};
+use balance_mcp_core::{Limits, Model, Report, Settings, compare_policies};
 
 fn report(name: &str, runs: usize) -> Report {
     let path = format!("{}/../../models/{name}.json", env!("CARGO_MANIFEST_DIR"));
@@ -65,6 +65,28 @@ fn duel_matches_the_exact_win_rate() {
     assert!(
         low < exact && exact < high,
         "{exact} not in [{low}, {high}]"
+    );
+}
+
+/// The sample is there to show players who differ, so they have to.
+#[test]
+fn roguelite_players_differ_as_described() {
+    let model = Model::from_json(include_str!("../../../models/roguelite.json")).unwrap();
+    let table = compare_policies(&model, 2_000, 42, &Limits::default()).unwrap();
+    let of = |policy: &str| &table.policies[policy];
+    let maxed = |policy, upgrade: &str| of(policy).upgrades[upgrade].mean_time.unwrap();
+    for other in ["balanced", "parry_addict", "armor_first", "bruiser"] {
+        assert!(maxed("coin_first", "coin_gain") < maxed(other, "coin_gain"));
+    }
+    for other in ["balanced", "parry_addict", "coin_first", "bruiser"] {
+        assert!(maxed("armor_first", "armor") < maxed(other, "armor"));
+        assert!(of("armor_first").outcomes["unfinished"] > of(other).outcomes["unfinished"]);
+    }
+    let wins = |policy| of(policy).metrics["win_share"];
+    assert!(wins("parry_addict") > wins("balanced"));
+    assert_eq!(
+        of("balanced").verdict,
+        Some(balance_mcp_core::Verdict::Pass)
     );
 }
 

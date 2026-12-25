@@ -1,6 +1,6 @@
 //! The window's state and what happens when something is clicked.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use balance_mcp_core::{
@@ -14,6 +14,7 @@ use crate::document::Document;
 use crate::jobs::{Done, Jobs, Measured, Outcome, Task};
 use crate::king::{King, Mood};
 use crate::liquid::Liquid;
+use crate::quips::Trip;
 use crate::soft::{self, Light};
 use crate::text::{Language, Text};
 
@@ -25,6 +26,8 @@ pub struct Prefs {
     pub runs: usize,
     pub animate: bool,
     pub last: Option<PathBuf>,
+    /// The colours behind the king.
+    pub colours: usize,
 }
 
 impl Default for Prefs {
@@ -34,6 +37,7 @@ impl Default for Prefs {
             runs: 5_000,
             animate: true,
             last: None,
+            colours: 0,
         }
     }
 }
@@ -52,7 +56,8 @@ pub enum Tab {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     PickFile,
-    Open(PathBuf),
+    /// Open what was dropped on the window, with a splash.
+    Drop(PathBuf),
     Sample(&'static str),
     Save,
     SaveAs,
@@ -73,7 +78,7 @@ impl Action {
     fn replaces_document(&self) -> bool {
         matches!(
             self,
-            Self::PickFile | Self::Open(_) | Self::Sample(_) | Self::New
+            Self::PickFile | Self::Drop(_) | Self::Sample(_) | Self::New
         )
     }
 }
@@ -122,6 +127,8 @@ pub struct App {
     pub took: f64,
     pub findings: Findings,
     pub notice: Option<Notice>,
+    /// The warning about the closed shop was clicked away.
+    pub warning_is_read: bool,
     pub actions: Vec<Action>,
     pub view: crate::views::ViewState,
     /// Grows with every change of a number or setting.
@@ -132,6 +139,7 @@ pub struct App {
     simulate_again: bool,
     analysing: Option<Running>,
     king_is_out: bool,
+    pub trip: Trip,
     baseline_is_old: bool,
     builder: Option<Builder>,
     waiting_for_consent: Option<Action>,
@@ -155,6 +163,7 @@ impl App {
         #[allow(clippy::expect_used)] // Covered by a test.
         let document = document
             .unwrap_or_else(|| Document::sample("survivor").expect("the sample is a valid model"));
+        let liquid = Liquid::new(prefs.colours);
         Self {
             prefs,
             document,
@@ -162,13 +171,14 @@ impl App {
             policy: None,
             tab: Tab::Results,
             king: King::new(),
-            liquid: Liquid::new(),
+            liquid,
             light: Light::default(),
             now: None,
             baseline: None,
             took: 0.0,
             findings: Findings::default(),
             notice,
+            warning_is_read: false,
             actions: vec![Action::Run],
             view: crate::views::ViewState::default(),
             revision: 0,
@@ -177,6 +187,7 @@ impl App {
             simulate_again: false,
             analysing: None,
             king_is_out: false,
+            trip: Trip::start(0.0),
             baseline_is_old: true,
             builder: None,
             waiting_for_consent: None,
@@ -254,10 +265,28 @@ impl App {
         if pressed(Key::R) || ctx.input(|i| i.key_pressed(Key::F5)) {
             self.actions.push(Action::Run);
         }
-        let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
-        if let Some(path) = dropped {
-            self.actions.push(Action::Open(path));
+        let mut dropped: Vec<PathBuf> = ctx.input(|i| {
+            let files = i.raw.dropped_files.iter();
+            files.map(|f| f.path().to_path_buf()).collect()
+        });
+        // A model among other files is what was meant.
+        dropped.sort_by_key(|path| !is_model(path));
+        if let Some(path) = dropped.into_iter().next() {
+            self.actions.push(Action::Drop(path));
         }
+    }
+
+    /// Whether a file is held over the window, and if so, whether it can be opened.
+    pub fn held_file(&self, ctx: &egui::Context) -> Option<bool> {
+        if self.builder.is_some() || self.waiting_for_consent.is_some() {
+            return None;
+        }
+        ctx.input(|i| {
+            let files = &i.raw.hovered_files;
+            // Without a name there is no reason to doubt it.
+            let can_open = |f: &egui::HoveredFile| f.path.as_deref().is_none_or(is_model);
+            (!files.is_empty()).then(|| files.iter().any(can_open))
+        })
     }
 
     fn watch_file(&mut self, time: f64) {
@@ -293,6 +322,7 @@ impl App {
         self.tab = Tab::Results;
         (self.now, self.baseline, self.policy) = (None, None, None);
         self.notice = None;
+        self.warning_is_read = false;
         self.changed_file();
         self.actions.push(Action::Run);
     }
@@ -315,7 +345,13 @@ impl App {
                     self.show(Document::open(&path)?);
                 }
             }
-            Action::Open(path) => self.show(Document::open(&path)?),
+            Action::Drop(path) => {
+                anyhow::ensure!(is_model(&path), text.only_json);
+                self.show(Document::open(&path)?);
+                // Only some systems tell where it fell.
+                self.liquid.splash(ctx.input(|i| i.pointer.latest_pos()));
+                self.prefs.colours = self.liquid.colours();
+            }
             Action::Sample(name) => self.show(Document::sample(name)?),
             Action::Save if self.document.path.is_none() => self.save_as()?,
             Action::Save => {
@@ -379,7 +415,9 @@ impl App {
     }
 
     fn send_king(&mut self, ctx: &egui::Context) {
-        self.king.depart(ctx.input(|i| i.time));
+        let now = ctx.input(|i| i.time);
+        self.king.depart(now);
+        self.trip = Trip::start(now);
         self.king_is_out = true;
     }
 
@@ -529,6 +567,11 @@ impl App {
             }
         }
     }
+}
+
+fn is_model(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|end| end.eq_ignore_ascii_case("json"))
 }
 
 impl eframe::App for App {

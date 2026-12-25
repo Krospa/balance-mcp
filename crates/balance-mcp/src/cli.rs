@@ -62,7 +62,7 @@ enum Command {
         #[command(flatten)]
         options: Options,
     },
-    /// Play a model with every bot policy.
+    /// Play a model with every bot policy or player profile.
     Policies(RunArgs),
     /// Measure what each item is worth.
     Items {
@@ -113,6 +113,7 @@ enum Template {
     Gacha,
     Duel,
     Idle,
+    Roguelite,
 }
 
 impl Template {
@@ -122,6 +123,7 @@ impl Template {
             Template::Gacha => include_str!("../../../models/gacha.json"),
             Template::Duel => include_str!("../../../models/duel.json"),
             Template::Idle => include_str!("../../../models/idle.json"),
+            Template::Roguelite => include_str!("../../../models/roguelite.json"),
         }
     }
 }

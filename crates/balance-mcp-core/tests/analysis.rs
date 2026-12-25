@@ -61,6 +61,7 @@ fn a_trace_is_consistent() {
                 picks += 1;
             }
             Event::Table { t, row, .. } => rows.push((*t, *row)),
+            Event::Purchase { .. } => {}
         }
     }
     assert_eq!(picks, 900 / 45);

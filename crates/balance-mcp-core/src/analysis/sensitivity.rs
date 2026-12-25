@@ -1,9 +1,10 @@
 use std::ops::Range;
 
+use indexmap::IndexMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{AnalysisError, Sample, Verdict, candidates};
+use super::{AnalysisError, FixedParam, Sample, Verdict, candidates};
 use crate::engine::{Batch, Budget, Limits, Settings};
 use crate::model::{Measure, Model, Quantity, Target, Tunable};
 use crate::patch::{Change, patch};
@@ -27,6 +28,10 @@ pub struct Sensitivity {
     pub runs: usize,
     /// Policy the bot followed.
     pub policy: String,
+    /// Params that the policy replaces, with the value it uses.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub overrides: IndexMap<String, f64>,
     /// The target that was studied.
     pub target: String,
     /// Its value in the model as it is.
@@ -35,6 +40,11 @@ pub struct Sensitivity {
     pub range: [Option<f64>; 2],
     /// Numbers from most to least influential.
     pub influences: Vec<Influence>,
+    /// Params that were skipped because the policy replaces them. Patching the
+    /// param cannot change this policy's results.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub fixed_by_profile: Vec<FixedParam>,
     /// Number of less influential rows that were left out.
     pub omitted: usize,
 }
@@ -72,13 +82,13 @@ pub fn sensitivity(
     limits: &Limits,
 ) -> Result<Sensitivity, AnalysisError> {
     let model = Model::from_json(text).map_err(crate::PatchError::from)?;
-    let tunables = candidates(&model, only)?;
+    let tunables = candidates(&model, only, settings.policy.as_deref())?;
     let budget = Budget::new(limits);
     let sample = Sample::take(&model, settings, &budget)?;
     let target = choose(&model, &sample, target)?;
 
     let mut influences = Vec::new();
-    for tunable in tunables {
+    for tunable in tunables.free {
         let tried = nudged(tunable);
         if tried[0] == tried[1] {
             continue;
@@ -102,10 +112,12 @@ pub fn sensitivity(
         seed: settings.seed,
         runs: settings.runs,
         policy: sample.batch.policy.clone(),
+        overrides: model.overrides(&sample.batch.policy),
         target: target.id.clone(),
         value: statistic(target.measure, &sample.batch, 0..settings.runs).map(round),
         range: [target.low, target.high],
         influences,
+        fixed_by_profile: tunables.fixed,
         omitted,
     })
 }

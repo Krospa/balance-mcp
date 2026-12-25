@@ -66,6 +66,9 @@ pub struct Batch {
     metric_count: usize,
     /// Number of runs that took each item.
     pub taken: Vec<u64>,
+    /// Step at which each upgrade reached its last tier, or 0, grouped by run.
+    maxed_at: Vec<u32>,
+    upgrade_count: usize,
 }
 
 impl Batch {
@@ -80,6 +83,13 @@ impl Batch {
         self.metrics.iter().skip(index).step_by(stride).copied()
     }
 
+    /// For one upgrade, the step at which each run that got there reached the last tier.
+    pub fn maxed_at(&self, upgrade: usize) -> impl Iterator<Item = u32> {
+        let stride = self.upgrade_count.max(1);
+        let steps = self.maxed_at.iter().skip(upgrade).step_by(stride);
+        steps.copied().filter(|step| *step > 0)
+    }
+
     /// Replaces the values of a single-metric batch.
     #[cfg(test)]
     pub(crate) fn set_metric_for_test(&mut self, value: impl Fn(usize) -> f64) {
@@ -92,6 +102,7 @@ struct Chunk<'a> {
     outcomes: &'a mut [u32],
     ended_at: &'a mut [Option<u32>],
     metrics: &'a mut [f64],
+    maxed_at: &'a mut [u32],
 }
 
 /// Runs a model many times. The result does not depend on the thread count.
@@ -112,7 +123,6 @@ pub(crate) fn simulate_without(
     limits: &Limits,
     banned: Option<usize>,
 ) -> Result<Batch, SimError> {
-    let program = &model.program;
     if !(1..=limits.max_runs).contains(&settings.runs) {
         return Err(SimError::Settings(format!(
             "runs must be from 1 to {}",
@@ -120,17 +130,22 @@ pub(crate) fn simulate_without(
         )));
     }
     let policy = policy_index(model, settings.policy.as_deref())?;
+    let program = model.program_for(policy);
     let metric_count = program.metrics.len();
     // A model without metrics still needs a non-zero stride to split work.
     let stride = metric_count.max(1);
+    let upgrade_count = program.shop.upgrades.len();
+    let upgrade_stride = upgrade_count.max(1);
     let mut batch = Batch {
         seed: settings.seed,
-        policy: program.policies[policy].0.clone(),
+        policy: program.policies[policy].name.clone(),
         outcomes: vec![0; settings.runs],
         ended_at: vec![None; settings.runs],
         metrics: vec![0.0; settings.runs * stride],
         metric_count,
         taken: Vec::new(),
+        maxed_at: vec![0; settings.runs * upgrade_stride],
+        upgrade_count,
     };
     let taken: Vec<AtomicU64> = program.items.iter().map(|_| AtomicU64::new(0)).collect();
     let purposes = Purposes::new(program);
@@ -142,12 +157,14 @@ pub(crate) fn simulate_without(
         .par_chunks_mut(CHUNK)
         .zip(batch.ended_at.par_chunks_mut(CHUNK))
         .zip(batch.metrics.par_chunks_mut(CHUNK * stride))
+        .zip(batch.maxed_at.par_chunks_mut(CHUNK * upgrade_stride))
         .enumerate()
-        .map(|(i, ((outcomes, ended_at), metrics))| Chunk {
+        .map(|(i, (((outcomes, ended_at), metrics), maxed_at))| Chunk {
             first_run: i * CHUNK,
             outcomes,
             ended_at,
             metrics,
+            maxed_at,
         })
         .map_init(
             || Runner::new(program, &purposes, policy, settings.seed).without(banned),
@@ -163,6 +180,8 @@ pub(crate) fn simulate_without(
                         Ok(ending) => {
                             chunk.outcomes[i] = ending.outcome as u32;
                             chunk.ended_at[i] = ending.ended.then_some(ending.step);
+                            chunk.maxed_at[i * upgrade_stride..][..upgrade_count]
+                                .copy_from_slice(runner.maxed_at());
                             for (count, stacks) in taken.iter().zip(runner.stacks()) {
                                 if *stacks > 0 {
                                     count.fetch_add(1, Ordering::Relaxed);

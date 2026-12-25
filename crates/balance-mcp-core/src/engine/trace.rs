@@ -32,6 +32,14 @@ pub struct Trace {
     pub metrics: IndexMap<String, f64>,
     /// Items owned at the end, with their stacks.
     pub items: IndexMap<String, u32>,
+    /// Upgrades owned at the end, with their level.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub upgrades: IndexMap<String, u32>,
+    /// Params that the policy replaces, with the value it uses.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub overrides: IndexMap<String, f64>,
     /// The first 200 choices and table changes, in order.
     pub events: Vec<Event>,
     /// Number of later events that were left out.
@@ -66,6 +74,19 @@ pub enum Event {
         /// Item the bot took.
         picked: String,
     },
+    /// The bot bought a tier in the shop.
+    Purchase {
+        /// Time of the purchase.
+        t: f64,
+        /// Rule that opened the shop.
+        rule: String,
+        /// Upgrade that was bought.
+        upgrade: String,
+        /// Level after the purchase.
+        level: u32,
+        /// Price that was paid.
+        cost: f64,
+    },
 }
 
 /// Stats, state and derived values at up to 20 evenly spaced steps.
@@ -87,8 +108,8 @@ pub fn inspect(
     run: u64,
     policy: Option<&str>,
 ) -> Result<Trace, SimError> {
-    let program = &model.program;
     let policy = policy_index(model, policy)?;
+    let program = model.program_for(policy);
     let purposes = Purposes::new(program);
     let mut runner = Runner::new(program, &purposes, policy, seed);
     let mut metrics = vec![0.0; program.metrics.len()];
@@ -115,12 +136,13 @@ pub fn inspect(
     let log = runner.log.take().unwrap_or_default();
 
     let names = model.metrics().map(String::from);
+    let upgrades = program.shop.upgrades.iter().zip(runner.levels());
     let owned = program.items.iter().zip(runner.stacks());
     Ok(Trace {
         model_hash: model.hash().into(),
         seed,
         run,
-        policy: program.policies[policy].0.clone(),
+        policy: program.policies[policy].name.clone(),
         outcome: program.outcomes[ending.outcome].clone(),
         time: f64::from(ending.step) * program.step,
         metrics: names.zip(metrics).collect(),
@@ -128,6 +150,11 @@ pub fn inspect(
             .filter(|(_, stacks)| **stacks > 0)
             .map(|(item, stacks)| (item.name.clone(), *stacks))
             .collect(),
+        upgrades: upgrades
+            .filter(|(_, level)| *level > 0)
+            .map(|(upgrade, level)| (upgrade.name.clone(), level))
+            .collect(),
+        overrides: model.overrides(&program.policies[policy].name),
         events_omitted: log.len().saturating_sub(MAX_EVENTS),
         events: log
             .into_iter()
@@ -179,6 +206,19 @@ fn event(program: &Program, moment: Moment) -> Event {
             rule: program.rules[rule].id.clone(),
             options: options.into_iter().map(item).collect(),
             picked: item(picked),
+        },
+        Moment::Purchase {
+            step,
+            rule,
+            upgrade,
+            level,
+            cost,
+        } => Event::Purchase {
+            t: f64::from(step) * program.step,
+            rule: program.rules[rule].id.clone(),
+            upgrade: program.shop.upgrades[upgrade].name.clone(),
+            level,
+            cost,
         },
     }
 }

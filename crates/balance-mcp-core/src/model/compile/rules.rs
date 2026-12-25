@@ -10,7 +10,12 @@ use crate::model::ActionFile;
 const MAX_OFFER: u32 = 100;
 
 impl Compiler<'_> {
-    pub(super) fn rules(&mut self, derived: &[DerivedRule], stats: &[usize]) -> Vec<Rule> {
+    pub(super) fn rules(
+        &mut self,
+        derived: &[DerivedRule],
+        stats: &[usize],
+        purchase: &[usize],
+    ) -> Vec<Rule> {
         let file = self.file;
         let mut seen = HashSet::new();
         let mut out = Vec::new();
@@ -43,6 +48,7 @@ impl Compiler<'_> {
                 match &action {
                     Some(Action::Set(slot, _) | Action::Add(slot, _)) => changed.push(*slot),
                     Some(Action::Offer(_)) => changed.extend(stats),
+                    Some(Action::Shop) => changed.extend(purchase),
                     _ => {}
                 }
                 actions.extend(action);
@@ -85,6 +91,12 @@ impl Compiler<'_> {
                     stream,
                 }))
             }
+            ActionFile::Shop {} => {
+                if self.file.shop.is_empty() {
+                    self.issue(at, "opening the shop needs at least one entry in 'shop'");
+                }
+                Some(Action::Shop)
+            }
             ActionFile::End { outcome } => {
                 if outcome.is_empty() {
                     self.issue(format!("{at}/outcome"), "must not be empty");
@@ -94,7 +106,7 @@ impl Compiler<'_> {
         }
     }
 
-    fn state_slot(&mut self, target: &str, at: &str) -> Option<usize> {
+    pub(super) fn state_slot(&mut self, target: &str, at: &str) -> Option<usize> {
         if self.file.state.contains_key(target)
             && let Some(Resolved::Slot(slot)) = self.names.get(target)
         {

@@ -41,6 +41,10 @@ impl App {
             let right = rect
                 .with_min_y(rect.top() + 12.0)
                 .with_min_x(rect.right() - scene);
+            if self.held_file(ui.ctx()) == Some(true) {
+                invite(ui, rect);
+            }
+            self.notch(ui, rect, space_above(rect.height()));
             // The ground.
             let step = self.row_height(ui);
             let y = right.top() + self.scene_height(ui);
@@ -55,11 +59,12 @@ impl App {
     }
 
     fn background(&mut self, ui: &Ui, rect: Rect) {
-        let mood = if self.is_testing() || self.king.is_leaving() {
-            Mood::Testing
-        } else {
-            Mood::Verdict(self.verdict())
-        };
+        let mood =
+            if self.held_file(ui.ctx()).is_some() || self.is_testing() || self.king.is_leaving() {
+                Mood::Testing
+            } else {
+                Mood::Verdict(self.verdict())
+            };
         if self.prefs.animate {
             self.liquid.flow(ui.input(|i| i.time), mood);
         } else {
@@ -100,7 +105,8 @@ impl App {
         let time = ui.input(|i| i.time);
         let scene = if self.prefs.animate {
             // The colours flow slowly; behind another window they need even less.
-            let wait = match (self.king.is_busy(), ui.input(|i| i.focused)) {
+            let busy = self.king.is_busy() || self.held_file(ui.ctx()).is_some();
+            let wait = match (busy, ui.input(|i| i.focused)) {
                 (true, _) => 25,
                 (false, true) => 40,
                 (false, false) => 250,
@@ -116,8 +122,11 @@ impl App {
 
     fn headline(&mut self, ui: &mut Ui) {
         let text = self.text();
-        ui.add_space(((ui.available_height() - 160.0) / 2.0).max(4.0));
+        ui.add_space(space_above(ui.available_height()));
+        let held = self.held_file(ui.ctx());
         let words = match (&self.now, self.verdict()) {
+            _ if held == Some(true) => text.drop_here,
+            _ if held == Some(false) => text.only_json,
             (None, _) => text.testing,
             (_, None) => text.no_targets,
             (_, Some(Verdict::Pass)) => text.all_met,
@@ -144,9 +153,60 @@ impl App {
             let took = text.number((self.took * 100.0).round() / 100.0);
             format!("{line}{runs} {} {took} s.", text.runs_in)
         });
-        ui.label(RichText::new(details.unwrap_or_default()).size(16.0));
+        let details = match held {
+            Some(true) => text.drop_hint.into(),
+            Some(false) => String::new(),
+            None => details.unwrap_or_default(),
+        };
+        ui.label(RichText::new(details).size(16.0));
+        self.quip(ui);
         ui.add_space(18.0);
         ui.horizontal_wrapped(|ui| self.test_controls(ui));
+    }
+
+    /// What the king is doing out there, then his word on the result.
+    fn quip(&self, ui: &mut Ui) {
+        let language = self.prefs.language;
+        let travelling = self.prefs.animate && self.king.is_travelling();
+        let words = if travelling || self.is_testing() {
+            let (words, left) = self.trip.news(language, ui.input(|i| i.time));
+            ui.ctx().request_repaint_after(left);
+            words
+        } else {
+            self.verdict()
+                .map_or("", |verdict| self.trip.comment(language, verdict))
+        };
+        let shown = soft::fade(ui.ctx(), "quip", words);
+        ui.scope(|ui| {
+            ui.multiply_opacity(shown);
+            ui.label(RichText::new(words).size(16.0).color(theme::PORTAL));
+        });
+    }
+}
+
+/// Free height above the verdict, on a band of some height.
+fn space_above(height: f32) -> f32 {
+    ((height - 188.0) / 2.0).max(4.0)
+}
+
+/// A frame of dots that says: here.
+fn invite(ui: &Ui, area: Rect) {
+    const STEP: f32 = 9.0;
+    let frame = area.shrink(10.0);
+    let columns = (frame.width() / STEP).round().max(1.0);
+    let rows = (frame.height() / STEP).round().max(1.0);
+    let dot = |x: f32, y: f32| {
+        let at = frame.min + vec2(x / columns * frame.width(), y / rows * frame.height());
+        let dot = Rect::from_center_size(at, vec2(4.0, 4.0));
+        ui.painter().rect_filled(dot, 0, theme::PORTAL);
+    };
+    for column in 0..=columns as u32 {
+        dot(column as f32, 0.0);
+        dot(column as f32, rows);
+    }
+    for row in 1..rows as u32 {
+        dot(0.0, row as f32);
+        dot(columns, row as f32);
     }
 }
 

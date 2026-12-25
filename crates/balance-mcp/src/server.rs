@@ -31,7 +31,8 @@ inspect_run to understand an odd run, item_impact and sensitivity to find causes
 test_patch to try changes in memory or suggest_patch to search for the smallest fix, \
 then apply_patch once the user agrees (only offered if the server may write). \
 Prefer the smallest change that meets the targets, and confirm it with a different seed. \
-Use compare_policies to see whether one strategy dominates; targets alone do not show it. \
+Use compare_policies to see whether one strategy dominates or a kind of player gets stuck; targets alone do not show it. \
+Policies can be player profiles with their own buying strategy and params. A patch to a param that a profile replaces does not affect that profile; results list this in fixed_by_profile. \
 To write a new model, read model_format first, then check the file with validate_model. \
 Bots are not players: results compare versions of the numbers, not real win rates.";
 
@@ -114,7 +115,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Checks a model file and lists every problem with its location.",
+        description = "Checks a model file and lists every problem with its location, and warnings about probable mistakes in a valid model.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn validate_model(&self, Parameters(args): Parameters<ModelArgs>) -> Answer<Validation> {
@@ -124,11 +125,13 @@ impl Server {
                     valid: true,
                     model_hash: Some(model.hash().into()),
                     issues: Vec::new(),
+                    warnings: model.warnings(),
                 },
                 Err(error) => Validation {
                     valid: false,
                     model_hash: None,
                     issues: error.issues,
+                    warnings: Vec::new(),
                 },
             })
         })
@@ -136,7 +139,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Lists a model's targets, policies, outcomes, metrics, and the numbers a patch may change with their bounds.",
+        description = "Lists a model's targets, policies, outcomes, metrics, upgrades, and the numbers a patch may change with their bounds. For player profiles it also shows which params they replace.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn describe_model(&self, Parameters(args): Parameters<ModelArgs>) -> Answer<Description> {
@@ -176,7 +179,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Replays one run in detail: item choices, table changes and values over time.",
+        description = "Replays one run in detail: item choices, purchases, table changes and values over time.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn inspect_run(&self, Parameters(args): Parameters<InspectArgs>) -> Answer<Trace> {
@@ -189,7 +192,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Plays the model with every bot policy. A large gap means that one strategy dominates.",
+        description = "Plays the model with every bot policy or player profile, on the same luck. Shows outcomes, metrics, targets, the params each profile replaces, and when each shop upgrade was maxed. A large gap means that one strategy dominates.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn compare_policies(
@@ -221,7 +224,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Nudges every tunable number and ranks them by their effect on one target.",
+        description = "Nudges every tunable number and ranks them by their effect on one target. Params that the chosen profile replaces are listed in fixed_by_profile instead.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn sensitivity(
@@ -244,7 +247,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Searches for the smallest changes that meet every target and confirms them on a new seed. Can take up to 45 seconds. The file is not changed.",
+        description = "Searches for the smallest changes that meet every target and confirms them on a new seed. Params that the chosen profile replaces are listed in fixed_by_profile and not tried. Can take up to 45 seconds. The file is not changed.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn suggest_patch(
@@ -284,7 +287,10 @@ impl Server {
     async fn apply_patch(&self, Parameters(args): Parameters<ApplyArgs>) -> Answer<Receipt> {
         self.work(move |folder| {
             let written = folder.write(&args.model, &args.model_hash, &args.changes)?;
+            let after = &written.patched.after;
+            let paths = args.changes.iter().map(|c| c.path.as_str());
             Ok(Receipt {
+                fixed_by_profile: after.fixed_by_profile(paths).into_iter().collect(),
                 model_hash: written.patched.after.hash().into(),
                 changes: written.patched.changes,
                 backup: written.backup,

@@ -151,6 +151,17 @@ impl App {
                         ui.label(theme::hint(&others));
                     }
                 }
+                Event::Purchase {
+                    t,
+                    upgrade,
+                    level,
+                    cost,
+                    ..
+                } => {
+                    ui.label(theme::hint(&format!("{} {unit}", text.number(*t))));
+                    ui.label(format!("{} {} {level}", text.bought, readable(upgrade)));
+                    ui.label(theme::hint(&format!("−{}", text.number(*cost))));
+                }
                 Event::Table { t, table, row } => {
                     ui.label(theme::hint(&format!("{} {unit}", text.number(*t))));
                     let stage = format!("{}: {} {}", readable(table), text.stage, row + 1);

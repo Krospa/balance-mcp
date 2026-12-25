@@ -154,6 +154,7 @@ fn templates(ui: &mut Ui, text: &Text) -> Option<Result<Draft>> {
             "survivor" => text.survivor_about,
             "gacha" => text.gacha_about,
             "duel" => text.duel_about,
+            "roguelite" => text.roguelite_about,
             _ => text.idle_about,
         };
         let label = RichText::new(sample_name(text, name)).size(16.0);

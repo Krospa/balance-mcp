@@ -3,26 +3,39 @@
 use std::collections::HashSet;
 
 use super::super::program::Metric;
+use super::super::shop::Policy;
 use super::super::targets::{Measure, Quantity, Target, TargetFile};
 use super::{Compiler, unknown};
-use crate::expr::Code;
 use crate::model::escape;
 
 impl Compiler<'_> {
-    pub(super) fn policies(&mut self) -> Vec<(String, Option<Code>)> {
+    pub(super) fn policies(&mut self) -> Vec<Policy> {
         let file = self.file;
         if file.policies.is_empty() {
-            return vec![("random".into(), None)];
+            return vec![Policy {
+                name: "random".into(),
+                maximize: None,
+                overrides: Vec::new(),
+                buy: None,
+            }];
         }
         let mut out = Vec::new();
         for (name, policy) in &file.policies {
             let at = format!("/policies/{}", escape(name));
             self.identifier(name, &at);
-            let code = policy
+            let maximize = policy
                 .maximize
                 .as_ref()
                 .and_then(|s| self.expression(s, &format!("{at}/maximize")));
-            out.push((name.clone(), code));
+            let overrides = self.overrides(&policy.params, &format!("{at}/params"));
+            let stages = policy.buy.as_deref();
+            let buy = stages.map(|stages| self.stages(stages, &format!("{at}/buy")));
+            out.push(Policy {
+                name: name.clone(),
+                maximize,
+                overrides,
+                buy,
+            });
         }
         out
     }

@@ -83,6 +83,13 @@
       },
       "description": "Things the bot can pick from an offer."
     },
+    "shop": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/UpgradeFile"
+      },
+      "description": "Upgrades that are bought tier by tier. Read the owned level as `shop.name`."
+    },
     "rules": {
       "type": "array",
       "items": {
@@ -95,7 +102,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/PolicyFile"
       },
-      "description": "How the bot picks. The first is the default."
+      "description": "Kinds of players: how the bot picks and buys. The first is the default."
     },
     "metrics": {
       "type": "object",
@@ -258,6 +265,58 @@
       ],
       "description": "How an item changes a stat."
     },
+    "UpgradeFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "currency": {
+          "type": "string",
+          "description": "State value that pays for it."
+        },
+        "costs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Number"
+          },
+          "description": "Price of each tier, from the first to the last."
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UpgradeEffectFile"
+          },
+          "description": "What owning it changes."
+        }
+      },
+      "required": [
+        "currency",
+        "costs"
+      ]
+    },
+    "UpgradeEffectFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stat": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Number"
+          },
+          "description": "Total effect at each tier, not what the tier adds to the one before."
+        }
+      },
+      "required": [
+        "stat",
+        "mode",
+        "values"
+      ]
+    },
     "RuleFile": {
       "type": "object",
       "additionalProperties": false,
@@ -381,6 +440,20 @@
           "properties": {
             "op": {
               "type": "string",
+              "const": "shop"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "description": "Open the shop, where the bot buys as its policy says."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string",
               "const": "end"
             },
             "outcome": {
@@ -409,8 +482,185 @@
             }
           ],
           "description": "Pick the option that makes this highest. Random if left out."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "description": "Params that differ for this kind of player, such as a skill.",
+          "default": {}
+        },
+        "buy": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/StageFile"
+          },
+          "description": "What to buy when the shop opens: stages that follow each other."
         }
       }
+    },
+    "StageFile": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pick": {
+              "type": "string",
+              "const": "cheapest"
+            },
+            "until": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GoalFile"
+              },
+              "description": "The stage ends when all of these are reached. Without it, the stage\nlasts until nothing is left to buy."
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "description": "Highest level to buy of an upgrade during this stage.",
+              "default": {}
+            },
+            "save": {
+              "type": "boolean",
+              "description": "Wait for the cheapest even if something in another currency is affordable.",
+              "default": true
+            }
+          },
+          "required": [
+            "pick"
+          ],
+          "description": "Always the cheapest next tier."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pick": {
+              "type": "string",
+              "const": "focus"
+            },
+            "goals": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GoalFile"
+              },
+              "description": "Upgrades and the level to reach, in order."
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "description": "Highest level to buy of an upgrade during this stage.",
+              "default": {}
+            },
+            "save": {
+              "type": "boolean",
+              "description": "Save for the goal. If false, buy the cheapest affordable tier meanwhile.",
+              "default": true
+            }
+          },
+          "required": [
+            "pick",
+            "goals"
+          ],
+          "description": "One goal after the other."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pick": {
+              "type": "string",
+              "const": "mix"
+            },
+            "weights": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "format": "double"
+              },
+              "description": "How often each upgrade is chosen, relative to the others."
+            },
+            "others": {
+              "type": "number",
+              "format": "double",
+              "description": "Weight that all other upgrades share equally.",
+              "default": 0.0
+            },
+            "until": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GoalFile"
+              },
+              "description": "The stage ends when all of these are reached. Without it, the stage\nlasts until nothing it wants is left to buy."
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "description": "Highest level to buy of an upgrade during this stage.",
+              "default": {}
+            },
+            "save": {
+              "type": "boolean",
+              "description": "Save for the upgrade that was drawn. If false, draw only from what is\naffordable.",
+              "default": true
+            }
+          },
+          "required": [
+            "pick",
+            "weights"
+          ],
+          "description": "A weighted random choice."
+        }
+      ],
+      "description": "One phase of a player's buying strategy."
+    },
+    "GoalFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "upgrade": {
+          "type": "string"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "enum": [
+                "max"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "upgrade",
+        "level"
+      ],
+      "description": "An upgrade and the level to reach."
     },
     "MetricFile": {
       "type": "object",

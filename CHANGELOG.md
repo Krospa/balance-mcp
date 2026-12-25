@@ -3,7 +3,16 @@
 ## Unreleased
 
 - Desktop app with live sliders, charts, all analysis tools, a run inspector and an ASCII king who goes and does the testing
+- A model dropped on the window opens, and other colours splash over the band. A notch at its top, like a hanging drop, shows the place and opens the file dialog on a click
+- Game-themed quips in the desktop app while a test runs and about its result
 - A form for making and editing models without writing JSON
+- `shop`: upgrades that are bought tier by tier, with a rule action that opens it. The owned level is readable as `shop.name`
+- Validation warns about a shop that no rule opens
+- `suggest_patch` keeps the prices of an upgrade from falling from tier to tier
+- Player profiles: a policy can replace params, such as a skill, and follow a buying strategy of ordered stages (`cheapest`, `focus`, `mix`)
+- Reports show the params a profile replaces and when each upgrade was maxed. `compare_policies` also prints targets in the terminal
+- `sensitivity` and `suggest_patch` skip params that the chosen profile replaces and list them as fixed by profile
+- Sample model: roguelite, with five kinds of players
 - English and Turkish in the desktop app, and a Turkish introduction
 
 ## 0.1.0

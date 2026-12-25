@@ -1,5 +1,6 @@
 //! The compiled form of a model that the engine runs.
 
+use super::shop::{Policy, Shop};
 use super::{Aggregate, Mode, Target};
 use crate::expr::Code;
 
@@ -19,8 +20,9 @@ pub(crate) struct Program {
     pub tables: Vec<Table>,
     pub items: Vec<Item>,
     pub modifiers: Vec<Modifier>,
+    pub shop: Shop,
     pub rules: Vec<Rule>,
-    pub policies: Vec<(String, Option<Code>)>,
+    pub policies: Vec<Policy>,
     pub metrics: Vec<Metric>,
     pub outcomes: Vec<String>,
     pub targets: Vec<Target>,
@@ -88,6 +90,7 @@ pub(crate) enum Action {
     Set(usize, Code),
     Add(usize, Code),
     Offer(Offer),
+    Shop,
     End(usize),
 }
 

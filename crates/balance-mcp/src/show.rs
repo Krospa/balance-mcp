@@ -4,8 +4,8 @@ use std::fmt::Write;
 use std::path::Path;
 
 use balance_mcp_core::{
-    Comparison, ItemImpacts, Model, ModelError, PolicyTable, Report, Sensitivity, Suggestions,
-    TargetReport, TargetValue, Verdict,
+    Comparison, FixedParam, ItemImpacts, Model, ModelError, PolicyTable, Report, Sensitivity,
+    Suggestions, TargetReport, TargetValue, Verdict,
 };
 
 // Writing to a `String` cannot fail, so the results of `writeln!` are dropped.
@@ -36,14 +36,22 @@ pub fn model(model: &Model) -> String {
         }
     };
     let targets = model.targets().iter().map(|t| t.id.as_str());
-    format!(
-        "Model is valid (hash {}).\n  policies: {}\n  outcomes: {}\n  metrics:  {}\n  targets:  {}\n",
+    let upgrades = match model.upgrades().next() {
+        Some(_) => format!("  upgrades: {}\n", list(model.upgrades().collect())),
+        None => String::new(),
+    };
+    let mut out = format!(
+        "Model is valid (hash {}).\n  policies: {}\n{upgrades}  outcomes: {}\n  metrics:  {}\n  targets:  {}\n",
         model.hash(),
         list(model.policies().collect()),
         list(model.outcomes().collect()),
         list(model.metrics().collect()),
         list(targets.collect()),
-    )
+    );
+    for warning in model.warnings() {
+        let _ = writeln!(out, "\nWarning at {warning}");
+    }
+    out
 }
 
 /// Formats a report.
@@ -52,6 +60,7 @@ pub fn report(report: &Report, unit: &str) -> String {
         "{} runs, seed {}, policy {}, model {}\n",
         report.runs, report.seed, report.policy, report.model_hash
     );
+    out.push_str(&overrides(&report.overrides));
     if !report.targets.is_empty() {
         out.push_str("\nTargets\n");
         for t in &report.targets {
@@ -78,6 +87,17 @@ pub fn report(report: &Report, unit: &str) -> String {
             );
         }
     }
+    if !report.upgrades.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n{:<18} {:>10} {:>10}",
+            "Upgrades", "maxed at", "never"
+        );
+        for (name, u) in &report.upgrades {
+            let never = format!("{:.1}%", u.never_maxed * 100.0);
+            let _ = writeln!(out, "  {name:<16} {:>10} {never:>10}", number(u.mean_time));
+        }
+    }
     out.push_str("\nStill running\n");
     for (time, share) in report.still_running.iter().skip(1).step_by(2) {
         let bar = "#".repeat((share * 40.0).round() as usize);
@@ -86,6 +106,22 @@ pub fn report(report: &Report, unit: &str) -> String {
         let _ = writeln!(out, "  {:<12} {percent:>6.1}%  {bar}", time.trim_end());
     }
     out
+}
+
+/// The params that a profile replaces, on a line of their own.
+fn overrides<'a>(params: impl IntoIterator<Item = (&'a String, &'a f64)>) -> String {
+    let params = params.into_iter().map(|(n, v)| format!("{n} = {v}"));
+    let params: Vec<String> = params.collect();
+    if params.is_empty() {
+        return String::new();
+    }
+    format!("Profile params: {}\n", params.join(", "))
+}
+
+/// Numbers that an analysis left alone because of the profile.
+fn fixed(params: &[FixedParam]) -> String {
+    let line = |p: &FixedParam| format!("  {}: fixed by profile at {}\n", p.path, p.value);
+    params.iter().map(line).collect()
 }
 
 fn target(t: &TargetReport) -> String {
@@ -135,6 +171,7 @@ pub fn comparison(c: &Comparison) -> String {
         "{} runs each, seed {}, policy {}\n",
         c.runs, c.seed, c.policy
     );
+    out.push_str(&overrides(&c.overrides));
     out.push_str(&effect(c));
     out
 }
@@ -146,6 +183,13 @@ fn effect(c: &Comparison) -> String {
             out,
             "  {}: {} -> {}",
             change.path, change.before, change.after
+        );
+    }
+    for (path, policies) in &c.fixed_by_profile {
+        let _ = writeln!(
+            out,
+            "  {path} is fixed by profile, so this has no effect on: {}",
+            policies.join(", ")
         );
     }
     let _ = writeln!(
@@ -187,24 +231,50 @@ pub fn policies(table: &PolicyTable) -> String {
     };
     for result in table.policies.values() {
         add("verdict".into(), verdict(result.verdict).into());
+        for (name, target) in &result.targets {
+            let cell = format!("{} {}", number(target.value), verdict(Some(target.verdict)));
+            add(format!("{name} (target)"), cell);
+        }
         for (name, share) in &result.outcomes {
             add(format!("{name} (share)"), share.to_string());
         }
         for (name, mean) in &result.metrics {
             add(format!("{name} (mean)"), mean.to_string());
         }
-    }
-    let _ = write!(out, "{:<22}", "");
-    for policy in table.policies.keys() {
-        let _ = write!(out, " {policy:>18}");
-    }
-    for (label, cells) in rows {
-        let _ = write!(out, "\n{label:<22}");
-        for cell in cells {
-            let _ = write!(out, " {cell:>18}");
+        for (name, upgrade) in &result.upgrades {
+            let never = format!("{:.1}% never", upgrade.never_maxed * 100.0);
+            let cell = match upgrade.mean_time {
+                Some(time) => format!("{time} ({never})"),
+                None => never,
+            };
+            add(format!("{name} (maxed at)"), cell);
         }
     }
-    out + "\n"
+    let label_width = rows.iter().map(|(label, _)| label.len()).max();
+    let label_width = label_width.unwrap_or(0);
+    let cells = rows.iter().flat_map(|(_, cells)| cells);
+    let widths = cells.chain(table.policies.keys()).map(String::len);
+    let width = widths.max().unwrap_or(0);
+    let _ = write!(out, "{:<label_width$}", "");
+    for policy in table.policies.keys() {
+        let _ = write!(out, "  {policy:>width$}");
+    }
+    for (label, cells) in rows {
+        let _ = write!(out, "\n{label:<label_width$}");
+        for cell in cells {
+            let _ = write!(out, "  {cell:>width$}");
+        }
+    }
+    out.push('\n');
+    for (policy, result) in &table.policies {
+        if !result.overrides.is_empty() {
+            let _ = write!(out, "\n{policy}\n  {}", overrides(&result.overrides));
+        }
+    }
+    if table.policies.values().any(|r| !r.upgrades.is_empty()) {
+        out.push_str("\nMaxed at: mean time over the runs that got there.\n");
+    }
+    out
 }
 
 /// Formats item impacts.
@@ -213,6 +283,9 @@ pub fn items(impacts: &ItemImpacts) -> String {
         "Impact of each item on {} ({}), {} runs each, policy {}\n\n  {:<20} {:>8} {:>12}  95% interval\n",
         impacts.measure, impacts.value, impacts.runs, impacts.policy, "item", "taken", "impact"
     );
+    if !impacts.overrides.is_empty() {
+        out.insert_str(0, &overrides(&impacts.overrides));
+    }
     for i in &impacts.items {
         let taken = format!("{:.1}%", i.taken * 100.0);
         let [low, high] = i.ci95;
@@ -238,6 +311,9 @@ pub fn sensitivity(s: &Sensitivity) -> String {
         "tried",
         "change"
     );
+    if !s.overrides.is_empty() {
+        out.insert_str(0, &overrides(&s.overrides));
+    }
     for i in &s.influences {
         let tried = format!("{} to {}", i.tried[0], i.tried[1]);
         let interval = i
@@ -250,6 +326,7 @@ pub fn sensitivity(s: &Sensitivity) -> String {
             number(i.change)
         );
     }
+    out.push_str(&fixed(&s.fixed_by_profile));
     if s.omitted > 0 {
         let _ = writeln!(out, "  ... and {} with less effect", s.omitted);
     }
@@ -273,6 +350,10 @@ pub fn suggestions(s: &Suggestions) -> String {
             out.push_str("The closest:\n");
             out.push_str(&effect(&closest.effect));
         }
+    }
+    if !s.fixed_by_profile.is_empty() {
+        out.push_str("\nNot tried:\n");
+        out.push_str(&fixed(&s.fixed_by_profile));
     }
     if !s.search_complete {
         out.push_str(

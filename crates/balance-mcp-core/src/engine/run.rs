@@ -1,7 +1,8 @@
 //! One simulated run.
 
 use super::SimError;
-use super::rng::{Stream, purpose};
+use super::rng::{Stream, purpose, weighted};
+use super::shop::Purchases;
 use crate::expr::{Code, MathFault, STACK};
 use crate::model::{Action, Aggregate, Mode, Offer, Program};
 
@@ -24,7 +25,7 @@ impl Place {
             Place::State(i) => format!("/state/{}", slot(program.state[i].0)),
             Place::Derived(i) => format!("/derived/{}", slot(program.derived[i].slot)),
             Place::Rule(i) => format!("/rules/{i} ('{}')", program.rules[i].id),
-            Place::Policy(i) => format!("/policies/{}", program.policies[i].0),
+            Place::Policy(i) => format!("/policies/{}", program.policies[i].name),
             Place::Metric(i) => format!("/metrics/{}", program.metrics[i].name),
         }
     }
@@ -57,11 +58,12 @@ pub(super) struct Ending {
     pub ended: bool,
 }
 
-type Step<T = ()> = Result<T, (MathFault, Place)>;
+pub(super) type Step<T = ()> = Result<T, (MathFault, Place)>;
 
 /// Stream purposes, computed once per batch.
 pub(super) struct Purposes {
     policy: u64,
+    pub shop: u64,
     /// Per rule: the `chance` stream and the `offer` stream.
     rules: Vec<(u64, u64)>,
 }
@@ -71,6 +73,7 @@ impl Purposes {
         let rules = program.rules.iter();
         Self {
             policy: purpose("policy", ""),
+            shop: purpose("shop", ""),
             rules: rules
                 .map(|r| (purpose("chance", &r.id), purpose("offer", &r.id)))
                 .collect(),
@@ -79,7 +82,7 @@ impl Purposes {
 }
 
 /// Something worth showing when a single run is inspected.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Moment {
     Row {
         step: u32,
@@ -92,15 +95,23 @@ pub(super) enum Moment {
         options: Vec<usize>,
         picked: usize,
     },
+    Purchase {
+        step: u32,
+        rule: usize,
+        upgrade: usize,
+        /// Level after the purchase.
+        level: u32,
+        cost: f64,
+    },
 }
 
 /// Reusable working memory. Unless a log is kept, nothing is allocated while a run is in progress.
 pub(super) struct Runner<'p> {
-    program: &'p Program,
-    purposes: &'p Purposes,
-    policy: usize,
+    pub(super) program: &'p Program,
+    pub(super) purposes: &'p Purposes,
+    pub(super) policy: usize,
     banned: Option<usize>,
-    values: Vec<f64>,
+    pub(super) values: Vec<f64>,
     stack: [f64; STACK],
     stacks: Vec<u32>,
     rows: Vec<usize>,
@@ -109,8 +120,9 @@ pub(super) struct Runner<'p> {
     chances: Vec<Option<Stream>>,
     offers: Vec<Option<Stream>>,
     choices: Option<Stream>,
-    seed: u64,
-    run: u64,
+    pub(super) purchases: Purchases,
+    pub(super) seed: u64,
+    pub(super) run: u64,
     /// Filled only when a single run is inspected.
     pub log: Option<Vec<Moment>>,
 }
@@ -131,6 +143,7 @@ impl<'p> Runner<'p> {
             chances: vec![None; program.rules.len()],
             offers: vec![None; program.rules.len()],
             choices: None,
+            purchases: Purchases::new(program),
             seed,
             run: 0,
             log: None,
@@ -181,7 +194,17 @@ impl<'p> Runner<'p> {
         &self.stacks
     }
 
-    fn eval(&mut self, code: &Code, place: Place) -> Step<f64> {
+    /// Step at which each upgrade reached its last tier, or 0.
+    pub fn maxed_at(&self) -> &[u32] {
+        &self.purchases.maxed_at
+    }
+
+    /// Tiers owned of each upgrade.
+    pub fn levels(&self) -> impl Iterator<Item = u32> {
+        (0..self.program.shop.upgrades.len()).map(|i| self.level(i))
+    }
+
+    pub(super) fn eval(&mut self, code: &Code, place: Place) -> Step<f64> {
         code.eval(&self.values, &mut self.stack)
             .map_err(|fault| (fault, place))
     }
@@ -192,6 +215,7 @@ impl<'p> Runner<'p> {
         self.chances.fill(None);
         self.offers.fill(None);
         self.choices = None;
+        self.purchases.reset();
         self.refresh_stats()?;
         for (i, (slot, code)) in self.program.state.iter().enumerate() {
             self.values[*slot] = self.eval(code, Place::State(i))?;
@@ -265,6 +289,7 @@ impl<'p> Runner<'p> {
                         self.values[*slot] = sum;
                     }
                     Action::Offer(offer) => self.offer(offer, step)?,
+                    Action::Shop => self.visit(i, step)?,
                     Action::End(outcome) => {
                         ended = Some(*outcome);
                         break;
@@ -286,7 +311,7 @@ impl<'p> Runner<'p> {
         self.values[table.first_slot..][..table.columns].copy_from_slice(cells);
     }
 
-    fn refresh(&mut self, derived: &[usize]) -> Step {
+    pub(super) fn refresh(&mut self, derived: &[usize]) -> Step {
         derived.iter().try_for_each(|i| self.refresh_one(*i))
     }
 
@@ -297,8 +322,9 @@ impl<'p> Runner<'p> {
     }
 
     /// `(base + sum of flat) * (1 + sum of percent) * product of multiply`.
-    fn refresh_stats(&mut self) -> Step {
+    pub(super) fn refresh_stats(&mut self) -> Step {
         let mut modifiers = self.program.modifiers.iter().peekable();
+        let mut effects = self.program.shop.effects.iter().peekable();
         for (i, (slot, code)) in self.program.stats.iter().enumerate() {
             let base = self.eval(code, Place::Stat(i))?;
             let (mut flat, mut percent, mut product) = (0.0, 0.0, 1.0);
@@ -308,6 +334,17 @@ impl<'p> Runner<'p> {
                     Mode::Flat => flat += m.value * f64::from(stacks),
                     Mode::Percent => percent += m.value * f64::from(stacks),
                     Mode::Multiply => (0..stacks).for_each(|_| product *= m.value),
+                }
+            }
+            while let Some(e) = effects.next_if(|e| e.stat == i) {
+                let level = self.level(e.upgrade) as usize;
+                let Some(value) = level.checked_sub(1).and_then(|tier| e.values.get(tier)) else {
+                    continue;
+                };
+                match e.mode {
+                    Mode::Flat => flat += value,
+                    Mode::Percent => percent += value,
+                    Mode::Multiply => product *= value,
                 }
             }
             let value = (base + flat) * (1.0 + percent) * product;
@@ -324,7 +361,7 @@ impl<'p> Runner<'p> {
         let Some(first) = self.options.first().copied() else {
             return Ok(());
         };
-        let picked = match &self.program.policies[self.policy].1 {
+        let picked = match &self.program.policies[self.policy].maximize {
             None => {
                 let (seed, run, purpose) = (self.seed, self.run, self.purposes.policy);
                 let stream = self
@@ -383,19 +420,9 @@ impl<'p> Runner<'p> {
             if total <= 0.0 {
                 break;
             }
-            let mut left = stream.unit() * total;
-            let mut picked = None;
-            for (i, weight) in self.weights.iter().enumerate() {
-                if *weight > 0.0 {
-                    // Kept if rounding lets the loop run past the last weight.
-                    picked = Some(i);
-                    if left < *weight {
-                        break;
-                    }
-                    left -= weight;
-                }
-            }
-            let Some(i) = picked else { break };
+            let Some(i) = weighted(stream, &self.weights, total) else {
+                break;
+            };
             self.weights[i] = 0.0;
             self.options.push(i);
         }

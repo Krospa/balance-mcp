@@ -8,6 +8,8 @@ mod document;
 mod jobs;
 mod king;
 mod liquid;
+mod notch;
+mod quips;
 mod soft;
 mod stage;
 mod text;

@@ -94,6 +94,7 @@ impl App {
             })
         });
         diverging(ui, &bars.collect::<Vec<_>>());
+        self.fixed_note(ui, &found.value.fixed_by_profile);
     }
 
     pub fn policies(&mut self, ui: &mut Ui) {
@@ -104,41 +105,106 @@ impl App {
             return;
         };
         let table = &found.value.policies;
-        Grid::new("policies")
-            .striped(true)
-            .spacing(vec2(28.0, 8.0))
-            .show(ui, |ui| {
-                ui.label("");
-                for name in table.keys() {
-                    ui.label(RichText::new(readable(name)).strong());
-                }
-                ui.end_row();
-                let Some(first) = table.values().next() else {
-                    return;
-                };
-                for outcome in first.outcomes.keys() {
-                    ui.label(readable(outcome));
-                    for result in table.values() {
-                        let share = result.outcomes.get(outcome).copied().unwrap_or(0.0);
-                        ui.horizontal(|ui| {
-                            let (rect, _) =
-                                ui.allocate_exact_size(vec2(120.0, 12.0), Sense::hover());
-                            let end = rect.left() + rect.width() * share as f32;
-                            dots::bar(ui, rect, rect.left(), end, theme::BONE);
-                            ui.label(text.percentage(share));
-                        });
+        let shares = self.share_targets();
+        // Narrower bars leave room for five kinds of players side by side.
+        let column = (ui.available_width() - 200.0) / table.len().max(1) as f32;
+        let bar = (column - 80.0).clamp(36.0, 120.0);
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            Grid::new("policies")
+                .striped(true)
+                .spacing(vec2(28.0, 8.0))
+                .show(ui, |ui| {
+                    ui.label("");
+                    for name in table.keys() {
+                        ui.label(RichText::new(readable(name)).strong());
                     }
                     ui.end_row();
-                }
-                for metric in first.metrics.keys() {
-                    ui.label(format!("{} ({})", readable(metric), text.average));
-                    for result in table.values() {
-                        let mean = result.metrics.get(metric).copied().unwrap_or(0.0);
-                        ui.label(text.number(mean));
+                    let Some(first) = table.values().next() else {
+                        return;
+                    };
+                    for id in first.targets.keys() {
+                        ui.label(readable(id));
+                        for result in table.values() {
+                            let Some(result) = result.targets.get(id) else {
+                                ui.label("");
+                                continue;
+                            };
+                            let value = match result.value {
+                                Some(v) if shares.contains(id) => text.percentage(v),
+                                Some(v) => text.number(v),
+                                None => "–".into(),
+                            };
+                            let word = theme::verdict_word(text, result.verdict);
+                            let color = theme::verdict(result.verdict);
+                            ui.label(RichText::new(format!("{value}  {word}")).color(color));
+                        }
+                        ui.end_row();
                     }
-                    ui.end_row();
-                }
-            });
+                    for outcome in first.outcomes.keys() {
+                        ui.label(readable(outcome));
+                        for result in table.values() {
+                            let share = result.outcomes.get(outcome).copied().unwrap_or(0.0);
+                            ui.horizontal(|ui| {
+                                let (rect, _) =
+                                    ui.allocate_exact_size(vec2(bar, 12.0), Sense::hover());
+                                let end = rect.left() + rect.width() * share as f32;
+                                dots::bar(ui, rect, rect.left(), end, theme::BONE);
+                                ui.label(text.percentage(share));
+                            });
+                        }
+                        ui.end_row();
+                    }
+                    for metric in first.metrics.keys() {
+                        ui.label(format!("{} ({})", readable(metric), text.average));
+                        for result in table.values() {
+                            let mean = result.metrics.get(metric).copied().unwrap_or(0.0);
+                            ui.label(text.number(mean));
+                        }
+                        ui.end_row();
+                    }
+                    for upgrade in first.upgrades.keys() {
+                        ui.label(format!("{} ({})", readable(upgrade), text.maxed_at));
+                        for result in table.values() {
+                            let Some(found) = result.upgrades.get(upgrade) else {
+                                ui.label("");
+                                continue;
+                            };
+                            ui.horizontal(|ui| {
+                                ui.label(found.mean_time.map_or("–".into(), |t| text.number(t)));
+                                if found.never_maxed > 0.0 {
+                                    let never = text.percentage(found.never_maxed);
+                                    ui.label(theme::hint(&format!("{never} {}", text.never)));
+                                }
+                            });
+                        }
+                        ui.end_row();
+                    }
+                    if table.values().any(|r| !r.overrides.is_empty()) {
+                        ui.label(text.profile_params);
+                        for result in table.values() {
+                            ui.vertical(|ui| {
+                                for (name, value) in &result.overrides {
+                                    let own = format!("{} {}", readable(name), text.number(*value));
+                                    ui.label(own);
+                                }
+                            });
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+        if table.values().any(|r| !r.upgrades.is_empty()) {
+            ui.label(theme::hint(text.maxed_hint));
+        }
+    }
+
+    /// Targets whose value is a share of runs.
+    fn share_targets(&self) -> Vec<String> {
+        let targets = self.document.about.targets.iter();
+        targets
+            .filter(|t| t.measure.starts_with("share of"))
+            .map(|t| t.id.clone())
+            .collect()
     }
 
     pub fn suggestions(&mut self, ui: &mut Ui) {
@@ -153,6 +219,7 @@ impl App {
             ui.label(RichText::new(text.already_met).color(theme::PASS));
             return;
         }
+        self.fixed_note(ui, &found.fixed_by_profile);
         let mut shown: Vec<_> = found.suggestions.iter().collect();
         if shown.is_empty() {
             let message = match &found.closest {
@@ -162,11 +229,7 @@ impl App {
             ui.label(message);
             shown.extend(&found.closest);
         }
-        let targets = self.document.about.targets.iter();
-        let shares: Vec<String> = targets
-            .filter(|t| t.measure.starts_with("share of"))
-            .map(|t| t.id.clone())
-            .collect();
+        let shares = self.share_targets();
         let mut adopted = None;
         for suggestion in shown {
             let effect = &suggestion.effect;

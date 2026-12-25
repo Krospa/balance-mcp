@@ -4,8 +4,8 @@
 #![allow(clippy::unwrap_used)]
 
 use balance_mcp_core::{
-    AnalysisError, Limits, Model, Report, Settings, Suggestions, Verdict, compare_policies,
-    file_schema, item_impact, sensitivity, suggest_patch,
+    AnalysisError, Change, Comparison, FixedParam, Limits, Model, Report, Settings, Suggestions,
+    Verdict, compare_policies, file_schema, item_impact, patch, sensitivity, suggest_patch,
 };
 use serde_json::{Value, json};
 
@@ -201,4 +201,175 @@ fn the_stored_schema_is_current() {
     let stored: Value =
         serde_json::from_str(include_str!("../../../schema/model.schema.json")).unwrap();
     assert_eq!(stored, file_schema());
+}
+
+/// `m` is `10 * big + small`. The second policy replaces `big`.
+fn profiles(big: &Value) -> String {
+    let mut model: Value = serde_json::from_str(&sum(big, &tunable(1.0), json!([13, 15]))).unwrap();
+    model["policies"] = json!({ "plain": {}, "fixed": { "params": { "big": 1.5 } } });
+    model.to_string()
+}
+
+fn as_policy(policy: &str) -> Settings {
+    Settings {
+        policy: Some(policy.into()),
+        ..settings(200)
+    }
+}
+
+#[test]
+fn params_that_the_profile_replaces_are_listed_and_not_tried() {
+    let text = profiles(&tunable(1.0));
+    let limits = Limits::default();
+    let ranked = |policy| sensitivity(&text, None, &[], &as_policy(policy), &limits).unwrap();
+    let fixed = [FixedParam {
+        path: "/params/big".into(),
+        value: 1.5,
+    }];
+    let result = ranked("fixed");
+    let paths: Vec<_> = result.influences.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        (paths, &result.fixed_by_profile[..]),
+        (vec!["/params/small"], &fixed[..])
+    );
+    assert_eq!(result.value, Some(16.0));
+    let plain = ranked("plain");
+    assert_eq!(
+        (plain.influences.len(), plain.fixed_by_profile.len()),
+        (2, 0)
+    );
+
+    let found = suggest_patch(&text, &[], 2, &as_policy("fixed"), &limits).unwrap();
+    assert_eq!(found.fixed_by_profile, fixed);
+    // From 16 to 15 with `small` alone.
+    let changes = &found.suggestions[0].effect.changes;
+    assert_eq!(
+        (changes.len(), changes[0].path.as_str(), changes[0].after),
+        (1, "/params/small", 0.0)
+    );
+
+    let only = ["/params/big".to_owned()];
+    let error = sensitivity(&text, None, &only, &as_policy("fixed"), &limits).unwrap_err();
+    assert!(
+        error.to_string().contains("fixed by profile 'fixed'"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_patch_to_a_replaced_param_says_whom_it_misses() {
+    let change = Change {
+        path: "/params/big".into(),
+        value: 2.0,
+    };
+    let patched = patch(&profiles(&tunable(1.0)), &[change]).unwrap();
+    let limits = Limits::default();
+    let effect = |policy| Comparison::new(&patched, &as_policy(policy), &limits).unwrap();
+    let (plain, fixed) = (effect("plain"), effect("fixed"));
+    assert_eq!(
+        (plain.metrics["m"].change, fixed.metrics["m"].change),
+        (10.0, 0.0)
+    );
+    // Reported under every policy, because the change is for all of them.
+    assert_eq!(plain.fixed_by_profile["/params/big"], ["fixed"]);
+    assert_eq!(fixed.overrides["big"], 1.5);
+
+    let table = compare_policies(&patched.after, 200, 42, &limits).unwrap();
+    assert!(table.policies["plain"].overrides.is_empty());
+    assert_eq!(table.policies["fixed"].overrides["big"], 1.5);
+}
+
+#[test]
+fn a_profile_may_replace_a_locked_or_plain_param() {
+    let locked = json!({ "value": 1, "bounds": [0, 2], "locked": true });
+    for big in [locked, json!(1)] {
+        assert!(Model::from_json(&profiles(&big)).is_ok(), "{big}");
+    }
+}
+
+#[test]
+fn shop_numbers_are_patched_like_any_other() {
+    let text = text(json!({
+        "stats": { "s": 0 },
+        "state": { "coins": 10 },
+        "shop": { "blade": {
+            "currency": "coins",
+            "costs": [{ "value": 11, "bounds": [5, 20] }, { "value": 90, "bounds": [5, 99], "locked": true }],
+            "effects": [{ "stat": "s", "mode": "flat", "values": [{ "value": 1, "bounds": [0, 9] }, 2] }]
+        } },
+        "rules": [{ "id": "buy", "do": [{ "op": "shop" }] }],
+        "policies": { "p": { "buy": [{ "pick": "cheapest" }] } },
+        "metrics": { "m": { "agg": "last", "expr": "s" } }
+    }));
+    let change = |path: &str, value| Change {
+        path: path.into(),
+        value,
+    };
+    let (cost, value) = ("/shop/blade/costs/0", "/shop/blade/effects/0/values/0");
+    let patched = patch(&text, &[change(cost, 10.0), change(value, 7.0)]).unwrap();
+    let result = Comparison::new(&patched, &settings(10), &Limits::default()).unwrap();
+    assert_eq!(
+        (result.metrics["m"].before, result.metrics["m"].after),
+        (0.0, 7.0)
+    );
+    for (path, value, reason) in [
+        (cost, 21.0, "outside the bounds"),
+        ("/shop/blade/costs/1", 50.0, "locked"),
+        ("/shop/blade/effects/0/values/1", 3.0, "not a tunable"),
+    ] {
+        let error = patch(&text, &[change(path, value)]).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+}
+
+/// Buys tiers of one upgrade with 45 gold, unless `income` is raised. Two tiers are
+/// not enough for the target.
+fn tiers(costs: &Value, gold: f64, only: &str) -> Suggestions {
+    let text = text(json!({
+        "params": { "income": { "value": gold, "bounds": [0, 200] } },
+        "state": { "gold": "income" },
+        "shop": { "blade": { "currency": "gold", "costs": costs } },
+        "rules": [{ "id": "spend", "do": [{ "op": "shop" }] }],
+        "metrics": { "level": { "agg": "last", "expr": "shop.blade" } },
+        "targets": [{ "id": "all", "metric": "level", "stat": "mean", "range": [2.5, 3.5] }]
+    }));
+    let only = [only.to_owned()];
+    let limits = Limits::default();
+    suggest_patch(&text, &only, 2, &settings(200), &limits).unwrap()
+}
+
+fn changed(suggestions: &Suggestions) -> Vec<(&str, f64)> {
+    let all = suggestions.suggestions.iter();
+    all.flat_map(|s| &s.effect.changes)
+        .map(|c| (c.path.as_str(), c.after))
+        .collect()
+}
+
+#[test]
+fn a_suggestion_does_not_make_a_later_tier_cheaper() {
+    let last = json!({ "value": 90, "bounds": [1, 100] });
+    // Only 15 gold is left for the last tier, which is less than the second costs.
+    let found = tiers(&json!([10, 20, last]), 45.0, "");
+    assert_eq!(changed(&found), [("/params/income", 120.0)]);
+    let found = tiers(&json!([10, 20, last]), 45.0, "/shop");
+    assert_eq!(changed(&found), []);
+    assert!(found.closest.is_none());
+    // A price that is not tunable counts too, and so does one that is.
+    let second = json!({ "value": 20, "bounds": [1, 100] });
+    let found = tiers(&json!([10, second, last]), 45.0, "/shop/blade/costs/2");
+    assert_eq!(changed(&found), []);
+}
+
+#[test]
+fn tiers_may_cost_the_same() {
+    let last = json!({ "value": 90, "bounds": [1, 100] });
+    let found = tiers(&json!([10, 20, last]), 50.0, "/shop");
+    assert_eq!(changed(&found), [("/shop/blade/costs/2", 20.0)]);
+}
+
+#[test]
+fn prices_that_already_fall_may_fall_further() {
+    let last = json!({ "value": 19, "bounds": [1, 100] });
+    let found = tiers(&json!([10, 20, last]), 45.0, "/shop");
+    assert_eq!(changed(&found), [("/shop/blade/costs/2", 15.0)]);
 }

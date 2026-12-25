@@ -11,6 +11,24 @@ fn on_disk() -> (tempfile::TempDir, Document) {
 }
 
 #[test]
+fn shop_numbers_are_placed_by_upgrade_and_tier() {
+    let roguelite = Document::sample("roguelite").unwrap();
+    let price = Place::Price {
+        upgrade: "damage".into(),
+        tier: 3,
+    };
+    assert_eq!(roguelite.place("/shop/damage/costs/2"), Some(price));
+    let effect = Place::TierEffect {
+        upgrade: "damage".into(),
+        stat: "power".into(),
+        mode: "percent".into(),
+        tier: 6,
+    };
+    let path = "/shop/damage/effects/0/values/5";
+    assert_eq!(roguelite.place(path), Some(effect));
+}
+
+#[test]
 fn every_tunable_of_every_sample_has_a_place() {
     for (name, _) in SAMPLES {
         let document = Document::sample(name).unwrap();

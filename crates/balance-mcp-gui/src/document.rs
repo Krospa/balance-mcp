@@ -10,11 +10,12 @@ use balance_mcp_files::Folder;
 use serde_json::Value;
 
 /// Models that come with the program.
-pub const SAMPLES: [(&str, &str); 4] = [
+pub const SAMPLES: [(&str, &str); 5] = [
     ("survivor", include_str!("../../../models/survivor.json")),
     ("gacha", include_str!("../../../models/gacha.json")),
     ("duel", include_str!("../../../models/duel.json")),
     ("idle", include_str!("../../../models/idle.json")),
+    ("roguelite", include_str!("../../../models/roguelite.json")),
 ];
 
 #[derive(Debug)]
@@ -23,6 +24,8 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub title: String,
     pub about: Description,
+    /// Whether there are upgrades that nobody can buy.
+    pub shop_is_closed: bool,
     text: String,
     json: Value,
     modified: Option<SystemTime>,
@@ -47,6 +50,16 @@ pub enum Place {
         item: String,
         stat: String,
         mode: String,
+    },
+    Price {
+        upgrade: String,
+        tier: usize,
+    },
+    TierEffect {
+        upgrade: String,
+        stat: String,
+        mode: String,
+        tier: usize,
     },
 }
 
@@ -73,6 +86,7 @@ impl Document {
             path: None,
             title,
             about: Description::new(&model),
+            shop_is_closed: model.has_closed_shop(),
             json: serde_json::from_str(&text)?,
             text,
             modified: None,
@@ -221,6 +235,19 @@ impl Document {
                 stat: text(&format!("{parent}/stat"))?,
                 mode: text(&format!("{parent}/mode"))?,
             },
+            ["shop", upgrade, "costs", tier] => Place::Price {
+                upgrade: upgrade.into(),
+                tier: tier.parse::<usize>().ok()? + 1,
+            },
+            ["shop", upgrade, "effects", effect, "values", tier] => {
+                let effect = format!("/shop/{}/effects/{effect}", path.split('/').nth(2)?);
+                Place::TierEffect {
+                    upgrade: upgrade.into(),
+                    stat: text(&format!("{effect}/stat"))?,
+                    mode: text(&format!("{effect}/mode"))?,
+                    tier: tier.parse::<usize>().ok()? + 1,
+                }
+            }
             _ => return None,
         })
     }

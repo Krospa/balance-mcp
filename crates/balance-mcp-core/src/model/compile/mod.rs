@@ -2,19 +2,22 @@
 
 mod goals;
 mod rules;
+mod shop;
 mod world;
 
 use std::collections::{HashMap, HashSet};
 
 use super::program::{DerivedRule, Program};
+use super::shop::Policy;
 use super::{Issue, ModelFile, Number, Source, escape};
 use crate::expr::{self, Code, Resolved};
 
 const MAX_STEPS: u32 = 1_000_000;
 
-pub(super) fn compile(file: &ModelFile) -> Result<Program, Vec<Issue>> {
+/// Compiles a model, with the params of a policy in place if one is given.
+pub(super) fn compile(file: &ModelFile, policy: Option<&Policy>) -> Result<Program, Vec<Issue>> {
     let mut c = Compiler::new(file);
-    let program = c.run();
+    let program = c.run(policy.map_or(&[], |p| &p.overrides));
     if c.issues.is_empty() {
         Ok(program)
     } else {
@@ -41,6 +44,7 @@ impl<'a> Compiler<'a> {
             first.map(move |column| format!("{table}.{column}"))
         });
         let mut declared: HashSet<String> = columns.collect();
+        declared.extend(file.shop.keys().map(|name| format!("shop.{name}")));
         declared.insert("t".into());
         declared.extend(file.params.keys().cloned());
         declared.extend(file.stats.keys().cloned());
@@ -56,18 +60,21 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn run(&mut self) -> Program {
+    fn run(&mut self, overrides: &[(String, f64)]) -> Program {
         let file = self.file;
         self.clock();
         for (name, number) in &file.params {
             let at = format!("/params/{}", escape(name));
-            self.define(name, Resolved::Constant(number.value), &at);
+            let replaced = overrides.iter().find(|(n, _)| n == name);
+            let value = replaced.map_or(number.value, |(_, value)| *value);
+            self.define(name, Resolved::Constant(value), &at);
             self.number(number, &at);
         }
         let stats = self.section("stats", &file.stats);
         let state = self.section("state", &file.state);
         self.names.insert("t".into(), Resolved::Slot(0));
         let tables = self.tables();
+        let mut shop = self.shop();
         let derived: Vec<DerivedRule> = self
             .section("derived", &file.derived)
             .into_iter()
@@ -76,7 +83,11 @@ impl<'a> Compiler<'a> {
         let timeout_outcome = self.outcome(&file.clock.timeout_outcome);
         let (items, modifiers) = self.items();
         let stat_slots: Vec<usize> = stats.iter().map(|(slot, _)| *slot).collect();
-        let rules = self.rules(&derived, &stat_slots);
+        // What a purchase changes: stats, levels and money.
+        let traded = shop.upgrades.iter().flat_map(|u| [u.level, u.currency]);
+        let purchase: Vec<usize> = stat_slots.iter().copied().chain(traded).collect();
+        shop.after_purchase = affected(&derived, purchase.iter().copied());
+        let rules = self.rules(&derived, &stat_slots, &purchase);
         let policies = self.policies();
         let metrics = self.metrics();
         let targets = self.targets();
@@ -99,6 +110,7 @@ impl<'a> Compiler<'a> {
             tables,
             items,
             modifiers,
+            shop,
             rules,
             policies,
             metrics,
@@ -200,7 +212,7 @@ impl<'a> Compiler<'a> {
         }
         if self.declared.contains(name) {
             return Err(format!(
-                "'{name}' is not available here; the order is params, stats, state, t and tables, derived, \
+                "'{name}' is not available here; the order is params, stats, state, then t, tables and shop levels, then derived, \
                  and each entry sees only the ones above it"
             ));
         }

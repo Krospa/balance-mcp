@@ -244,3 +244,191 @@ fn the_hash_ignores_whitespace_but_not_content() {
     let changed = Model::from_json(&changed.to_string()).unwrap();
     assert_ne!(compact.hash(), changed.hash());
 }
+
+/// Problems after replacing the value at `pointer` in a valid model with a shop.
+fn shop_problems(pointer: &str, value: Value) -> Vec<Issue> {
+    let mut model = base();
+    model["shop"] = json!({
+        "blade": { "currency": "gold", "costs": [1, 2, 3],
+            "effects": [{ "stat": "damage", "mode": "flat", "values": [1, 2, 3] }] },
+        "charm": { "currency": "gold", "costs": [5] }
+    });
+    model["rules"][1]["do"] = json!([{ "op": "shop" }]);
+    model["policies"] = json!({ "p": {
+        "params": { "power": 10 },
+        "buy": [
+            { "pick": "mix", "weights": { "blade": 1 }, "until": [{ "upgrade": "blade", "level": 2 }] },
+            { "pick": "focus", "goals": [{ "upgrade": "charm", "level": "max" }], "limits": { "blade": 2 } },
+            { "pick": "cheapest" }
+        ]
+    } });
+    if !pointer.is_empty() {
+        *model.pointer_mut(pointer).expect("pointer exists") = value;
+    }
+    match Model::from_json(&model.to_string()) {
+        Ok(_) => Vec::new(),
+        Err(error) => error.issues,
+    }
+}
+
+#[test]
+fn shop_and_profile_problems_are_located_and_explained() {
+    assert_eq!(shop_problems("", Value::Null), []);
+    let stage = "/policies/p/buy/0";
+    let cases = [
+        (
+            "/shop/blade/currency",
+            json!("golf"),
+            "",
+            "did you mean 'gold'",
+        ),
+        ("/shop/blade/currency", json!("power"), "", "only 'state'"),
+        ("/shop/blade/costs/1", json!(-2), "", "negative"),
+        (
+            "/shop/blade/costs/1",
+            json!({ "value": 9, "bounds": [1, 2] }),
+            "",
+            "outside its bounds",
+        ),
+        ("/shop/charm/costs", json!([]), "", "one per tier"),
+        (
+            "/shop/blade/effects/0/values",
+            json!([1]),
+            "",
+            "1 values for 3 costs",
+        ),
+        (
+            "/shop/blade/effects/0/stat",
+            json!("damag"),
+            "",
+            "did you mean 'damage'",
+        ),
+        (
+            "/shop",
+            json!({}),
+            "/rules/1/do/0",
+            "at least one entry in 'shop'",
+        ),
+        (
+            "/stats/damage",
+            json!("shop.blade"),
+            "",
+            "not available here",
+        ),
+        (
+            "/derived/income",
+            json!("shop.blad"),
+            "",
+            "did you mean 'shop.blade'",
+        ),
+        (
+            "/policies/p/params/power",
+            json!(11),
+            "",
+            "outside the bounds [1, 10]",
+        ),
+        (
+            "/policies/p/params",
+            json!({ "powr": 1 }),
+            "/policies/p/params/powr",
+            "did you mean 'power'",
+        ),
+        ("/policies/p/buy", json!([]), "", "at least one stage"),
+        (stage, json!({ "pick": "dearest" }), "", "unknown variant"),
+        (
+            stage,
+            json!({ "pick": "focus", "goals": [] }),
+            "/policies/p/buy/0/goals",
+            "at least one goal",
+        ),
+        (
+            stage,
+            json!({ "pick": "mix", "weights": {} }),
+            "",
+            "above 0",
+        ),
+        (
+            stage,
+            json!({ "pick": "mix", "weights": { "blade": -1 }, "others": 5 }),
+            "/policies/p/buy/0/weights/blade",
+            "negative",
+        ),
+        (
+            stage,
+            json!({ "pick": "mix", "weights": { "blade": 1 }, "until": [{ "upgrade": "charm", "level": 1 }] }),
+            "/policies/p/buy/0/until/0",
+            "never reached",
+        ),
+        (
+            "/policies/p/buy/0/until/0/upgrade",
+            json!("blad"),
+            "",
+            "did you mean 'blade'",
+        ),
+        (
+            "/policies/p/buy/0/until/0/level",
+            json!(4),
+            "",
+            "from 1 to 3",
+        ),
+        (
+            "/policies/p/buy/0/until/0/level",
+            json!("most"),
+            stage,
+            "or \"max\"",
+        ),
+        (
+            "/policies/p/buy/1/goals/0",
+            json!({ "upgrade": "blade", "level": 3 }),
+            "/policies/p/buy/1/goals/0/level",
+            "limit of 2",
+        ),
+        (
+            "/policies/p/buy/1/limits/blade",
+            json!(4),
+            "",
+            "only 3 tiers",
+        ),
+        (
+            "/policies/p/buy/1/limits",
+            json!({ "bade": 1 }),
+            "/policies/p/buy/1/limits/bade",
+            "did you mean 'blade'",
+        ),
+    ];
+    for (at, value, pointer, message) in cases {
+        let found = shop_problems(at, value.clone());
+        let pointer = if pointer.is_empty() { at } else { pointer };
+        assert!(
+            found
+                .iter()
+                .any(|i| i.pointer.starts_with(pointer) && i.message.contains(message)),
+            "{at} = {value}: expected {pointer} '{message}', got {found:?}"
+        );
+    }
+    let mut model = base();
+    model["tables"]["shop"] = json!([{ "from": 0, "x": 1 }]);
+    assert!(
+        Model::from_json(&model.to_string()).is_ok(),
+        "only a problem with a shop"
+    );
+    model["shop"] = json!({ "blade": { "currency": "gold", "costs": [1] } });
+    let error = Model::from_json(&model.to_string()).unwrap_err();
+    assert!(error.to_string().contains("rename this table"));
+}
+
+#[test]
+fn a_shop_that_no_rule_opens_is_valid_but_suspicious() {
+    let mut model = base();
+    let warnings = |model: &Value| Model::from_json(&model.to_string()).unwrap().warnings();
+    assert_eq!(warnings(&model), []);
+    model["shop"] = json!({ "blade": { "currency": "gold", "costs": [1] } });
+    let [warning] = &warnings(&model)[..] else {
+        panic!("one warning expected")
+    };
+    assert_eq!(warning.pointer, "/shop");
+    assert!(warning.message.contains("no rule opens the shop"));
+    let spend = json!({ "id": "spend", "do": [{ "op": "shop" }] });
+    model["rules"].as_array_mut().unwrap().push(spend);
+    assert_eq!(warnings(&model), []);
+}

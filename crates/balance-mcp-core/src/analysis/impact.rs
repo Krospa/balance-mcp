@@ -1,3 +1,4 @@
+use indexmap::IndexMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -18,6 +19,10 @@ pub struct ItemImpacts {
     pub runs: usize,
     /// Policy the bot followed.
     pub policy: String,
+    /// Params that the policy replaces, with the value it uses.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub overrides: IndexMap<String, f64>,
     /// The outcome share or mean metric that the impact is measured on.
     pub measure: String,
     /// Its value with all items available.
@@ -85,6 +90,7 @@ pub fn item_impact(
         seed: batch.seed,
         runs: batch.runs(),
         policy: batch.policy.clone(),
+        overrides: model.overrides(&batch.policy),
         measure: name,
         value: round(values.iter().sum::<f64>() / batch.runs() as f64),
         items,

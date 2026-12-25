@@ -39,7 +39,7 @@ Yapay zekâ varsayılan olarak yalnızca okuyabilir. Değişiklik kaydedebilmesi
 ## Komut satırı
 
 ```bash
-balance-mcp init oyun.json --template idle   # survivor, gacha, duel veya idle
+balance-mcp init oyun.json --template idle   # survivor, gacha, duel, idle veya roguelite
 balance-mcp run oyun.json                    # oyna ve hedefleri denetle
 balance-mcp suggest oyun.json                # bütün hedefleri tutturan en küçük değişiklik
 ```

@@ -24,8 +24,8 @@ mod patch;
 mod report;
 
 pub use analysis::{
-    AnalysisError, ItemImpacts, PolicyTable, Sensitivity, Suggestions, Verdict, compare_policies,
-    item_impact, sensitivity, suggest_patch,
+    AnalysisError, FixedParam, ItemImpacts, PolicyTable, Sensitivity, Suggestions, Verdict,
+    compare_policies, item_impact, sensitivity, suggest_patch,
 };
 pub use engine::{Batch, Event, Limits, Samples, Settings, SimError, Trace, inspect, simulate};
 pub use expr::MathFault;
@@ -33,5 +33,5 @@ pub use model::{Issue, Model, ModelError, Tunable, file_schema};
 pub use patch::{Applied, Change, PatchError, Patched, Rejection, patch};
 pub use report::{
     Comparison, Description, Difference, MetricReport, Report, Share, TargetChange, TargetReport,
-    TargetSummary, TargetValue,
+    TargetSummary, TargetValue, UpgradeReport,
 };

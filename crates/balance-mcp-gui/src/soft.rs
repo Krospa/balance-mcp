@@ -87,6 +87,8 @@ impl Light {
             ctx.viewport(|view| {
                 let widget = view.this_pass.widgets.get(id)?;
                 let is_button = widget.enabled
+                    // It has a shape and a light of its own.
+                    && id != crate::notch::id()
                     && widget.sense.senses_click()
                     && widget.rect.width() <= LARGEST_BUTTON.x
                     && widget.rect.height() <= LARGEST_BUTTON.y;
@@ -189,13 +191,16 @@ fn order(round: u64) -> [usize; CELLS] {
     let mut state = round.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     for last in (1..CELLS).rev() {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut bits = state;
-        bits = (bits ^ (bits >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        bits = (bits ^ (bits >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        bits ^= bits >> 31;
-        order.swap(last, (bits % (last as u64 + 1)) as usize);
+        order.swap(last, (scramble(state) % (last as u64 + 1)) as usize);
     }
     order
+}
+
+/// Turns numbers that follow each other into ones that look random.
+pub fn scramble(mut bits: u64) -> u64 {
+    bits = (bits ^ (bits >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    bits = (bits ^ (bits >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    bits ^ (bits >> 31)
 }
 
 #[cfg(test)]

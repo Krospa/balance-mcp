@@ -90,7 +90,7 @@ Agents can only read by default. Add `--allow-write` to let them save changes. E
 | `run_sim` | Simulates and checks the targets |
 | `test_patch` | Compares before and after in memory |
 | `inspect_run` | Replays one run in detail |
-| `compare_policies` | Plays with every bot policy; shows whether one strategy dominates |
+| `compare_policies` | Plays with every bot policy or player profile; shows whether one strategy dominates or a kind of player gets stuck |
 | `item_impact` | Measures what each item is worth by banning it |
 | `sensitivity` | Ranks the numbers by their effect on a target |
 | `suggest_patch` | Searches for the smallest change that meets every target |
@@ -104,6 +104,7 @@ Agents can only read by default. Add `--allow-write` to let them save changes. E
 | [`gacha.json`](models/gacha.json) | Drop rates with soft and hard pity |
 | [`duel.json`](models/duel.json) | Turn-based combat with critical hits |
 | [`idle.json`](models/idle.json) | An idle economy with rising prices, up to the first prestige |
+| [`roguelite.json`](models/roguelite.json) | A shop between runs, played by five kinds of players |
 
 ## A small model
 
@@ -125,11 +126,11 @@ The [format guide](crates/balance-mcp/src/model_format.md) covers the rest. For 
 ## Commands
 
 ```bash
-balance-mcp init game.json --template idle   # survivor, gacha, duel or idle
+balance-mcp init game.json --template idle   # survivor, gacha, duel, idle or roguelite
 balance-mcp validate game.json               # list every problem, with its location
 balance-mcp run game.json --runs 20000 --seed 7 --policy greedy_income --json
 balance-mcp diff old.json new.json           # before and after, on the same seeds
-balance-mcp policies game.json               # play with every bot policy
+balance-mcp policies game.json               # play with every bot policy or player profile
 balance-mcp items game.json                  # what each item is worth
 balance-mcp sensitivity game.json            # which numbers move a target most
 balance-mcp suggest game.json                # smallest change that meets every target

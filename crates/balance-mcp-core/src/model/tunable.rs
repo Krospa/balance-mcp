@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{ModelFile, Number, escape};
+use super::{ModelFile, Number, cost_path, escape, param_path};
 
 /// A number that may be patched, unless it is locked.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -34,7 +34,7 @@ pub(super) fn collect(file: &ModelFile) -> Vec<Tunable> {
         }));
     };
     for (name, number) in &file.params {
-        add(format!("/params/{}", escape(name)), number);
+        add(param_path(name), number);
     }
     for (table, rows) in &file.tables {
         for (i, row) in rows.iter().enumerate() {
@@ -49,6 +49,17 @@ pub(super) fn collect(file: &ModelFile) -> Vec<Tunable> {
         add(format!("{at}/weight"), &item.weight);
         for (i, effect) in item.effects.iter().enumerate() {
             add(format!("{at}/effects/{i}/value"), &effect.value);
+        }
+    }
+    for (name, upgrade) in &file.shop {
+        let at = format!("/shop/{}", escape(name));
+        for (tier, cost) in upgrade.costs.iter().enumerate() {
+            add(cost_path(name, tier), cost);
+        }
+        for (i, effect) in upgrade.effects.iter().enumerate() {
+            for (tier, value) in effect.values.iter().enumerate() {
+                add(format!("{at}/effects/{i}/values/{tier}"), value);
+            }
         }
     }
     out

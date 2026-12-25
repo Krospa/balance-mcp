@@ -4,6 +4,7 @@ mod batch;
 mod budget;
 mod rng;
 mod run;
+mod shop;
 mod trace;
 
 use crate::expr::MathFault;
@@ -40,5 +41,7 @@ pub enum SimError {
     },
 }
 
+#[cfg(test)]
+mod shop_tests;
 #[cfg(test)]
 mod tests;

@@ -31,6 +31,23 @@ impl Stream {
     }
 }
 
+/// Draws an index by weight. `total` is the sum of the weights and above 0.
+pub(super) fn weighted(stream: &mut Stream, weights: &[f64], total: f64) -> Option<usize> {
+    let mut left = stream.unit() * total;
+    let mut picked = None;
+    for (i, weight) in weights.iter().enumerate() {
+        if *weight > 0.0 {
+            // Kept if rounding lets the loop run past the last weight.
+            picked = Some(i);
+            if left < *weight {
+                break;
+            }
+            left -= weight;
+        }
+    }
+    picked
+}
+
 /// SplitMix64 finaliser. It is a bijection, so for a fixed seed every run gets a
 /// different key, and nearby seeds share no runs in practice.
 fn mix(value: u64) -> u64 {

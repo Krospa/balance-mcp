@@ -8,7 +8,7 @@ mod run;
 
 use std::collections::BTreeSet;
 
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, Color32, RichText, Ui};
 
 use crate::app::{Action, App, Notice, Tab};
 use crate::jobs::Task;
@@ -45,6 +45,7 @@ pub fn sample_name(text: &Text, sample: &str) -> &'static str {
         "survivor" => text.survivor,
         "gacha" => text.gacha,
         "duel" => text.duel,
+        "roguelite" => text.roguelite,
         _ => text.idle,
     }
 }
@@ -97,20 +98,32 @@ impl App {
     }
 
     pub fn notice_bar(&mut self, ui: &mut Ui) {
-        let Some(notice) = &self.notice else { return };
-        let (message, color) = match notice {
+        let warning = (self.document.shop_is_closed && !self.warning_is_read)
+            .then(|| (self.text().shop_is_closed.to_owned(), theme::UNCLEAR));
+        let notice = self.notice.as_ref().map(|notice| match notice {
             Notice::Good(message) => (message.clone(), theme::PASS),
             Notice::Bad(message) => (message.clone(), theme::CAPE),
+        });
+        if notice.is_none() && warning.is_none() {
+            return;
+        }
+        let line = |ui: &mut Ui, (message, color): (String, Color32)| {
+            ui.horizontal(|ui| {
+                let read = ui.small_button("×").clicked();
+                ui.add(egui::Label::new(RichText::new(message).color(color)).wrap());
+                read
+            })
+            .inner
         };
         egui::Panel::top("notice")
             .show_separator_line(false)
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.small_button("×").clicked() {
-                        self.notice = None;
-                    }
-                    ui.add(egui::Label::new(RichText::new(message).color(color)).wrap());
-                });
+                if notice.is_some_and(|notice| line(ui, notice)) {
+                    self.notice = None;
+                }
+                if warning.is_some_and(|warning| line(ui, warning)) {
+                    self.warning_is_read = true;
+                }
             });
     }
 

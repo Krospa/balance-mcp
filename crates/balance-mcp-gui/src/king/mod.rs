@@ -215,6 +215,11 @@ impl King {
         matches!(self.act, Act::Leave | Act::Away)
     }
 
+    /// Whether the king is anywhere but at home.
+    pub fn is_travelling(&self) -> bool {
+        self.is_leaving() || self.act == Act::Return
+    }
+
     fn begin(&mut self, act: Act, now: f64) {
         self.act = act;
         self.since = now;

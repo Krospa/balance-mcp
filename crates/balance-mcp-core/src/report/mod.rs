@@ -31,6 +31,10 @@ pub struct Report {
     pub runs: usize,
     /// Policy the bot followed.
     pub policy: String,
+    /// Params that the policy replaces, with the value it uses.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub overrides: IndexMap<String, f64>,
     /// `FAIL` if any target fails, else `INCONCLUSIVE` if any is, else `PASS`.
     /// `None` if the model has no targets.
     pub verdict: Option<Verdict>,
@@ -40,6 +44,10 @@ pub struct Report {
     pub outcomes: IndexMap<String, Share>,
     /// Summary of each metric.
     pub metrics: IndexMap<String, MetricReport>,
+    /// When each upgrade reached its last tier.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub upgrades: IndexMap<String, UpgradeReport>,
     /// Points of `[time, share of runs still going]`.
     pub still_running: Vec<(f64, f64)>,
 }
@@ -72,6 +80,17 @@ pub struct TargetReport {
     /// Runs that would probably settle an inconclusive result.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggested_runs: Option<usize>,
+}
+
+/// How far runs got with one upgrade.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct UpgradeReport {
+    /// Share of runs that never reached the last tier.
+    pub never_maxed: f64,
+    /// Mean time at which the last tier was bought, over the runs that got
+    /// there. `null` if none did. Read it together with `never_maxed`: if only
+    /// the luckiest runs get there, the mean looks early.
+    pub mean_time: Option<f64>,
 }
 
 /// Summary of one metric.
@@ -139,6 +158,7 @@ impl Report {
             seed: batch.seed,
             runs: batch.runs(),
             policy: batch.policy.clone(),
+            overrides: model.overrides(&batch.policy),
             verdict: Verdict::overall(targets.iter().map(|t| t.verdict)),
             targets,
             outcomes: model
@@ -150,6 +170,11 @@ impl Report {
                 .metrics()
                 .map(String::from)
                 .zip(sample.sorted.iter().map(metric_report))
+                .collect(),
+            upgrades: model
+                .upgrades()
+                .enumerate()
+                .map(|(i, name)| (name.into(), upgrade_report(batch, i, program.step)))
                 .collect(),
             still_running: curve
                 .into_iter()
@@ -171,6 +196,18 @@ fn target_report(model: &Model, target: &Target, result: &TargetResult) -> Targe
             .and_then(|i| model.items().nth(i))
             .map(String::from),
         suggested_runs: result.suggested_runs,
+    }
+}
+
+fn upgrade_report(batch: &Batch, index: usize, step: f64) -> UpgradeReport {
+    let (mut count, mut total) = (0_usize, 0.0);
+    for at in batch.maxed_at(index) {
+        count += 1;
+        total += f64::from(at) * step;
+    }
+    UpgradeReport {
+        never_maxed: round(1.0 - count as f64 / batch.runs() as f64),
+        mean_time: (count > 0).then(|| round(total / count as f64)),
     }
 }
 

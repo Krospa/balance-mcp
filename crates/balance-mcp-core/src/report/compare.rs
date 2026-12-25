@@ -19,8 +19,17 @@ pub struct Comparison {
     pub runs: usize,
     /// Policy the bot followed.
     pub policy: String,
+    /// Params that the policy replaces, with the value it uses.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub overrides: IndexMap<String, f64>,
     /// The changes that were tested. Empty when two files are compared.
     pub changes: Vec<Applied>,
+    /// Changed params that some policies replace with a value of their own, with
+    /// the names of those policies. The change has no effect on them.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub fixed_by_profile: IndexMap<String, Vec<String>>,
     /// Overall verdict before the patch.
     pub verdict_before: Option<Verdict>,
     /// Overall verdict after the patch.
@@ -119,7 +128,9 @@ impl Comparison {
             seed: before.seed,
             runs: before.runs,
             policy: before.policy.clone(),
+            overrides: after.overrides.clone(),
             changes: changes.to_vec(),
+            fixed_by_profile: new_model.fixed_by_profile(changes.iter().map(|c| c.path.as_str())),
             verdict_before: before.verdict,
             verdict_after: after.verdict,
             targets: before

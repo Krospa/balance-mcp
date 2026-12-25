@@ -65,7 +65,7 @@ texts! {
     seed: "Seed", "Seed";
     seed_hint: "The same seed always gives the same result. Try another one to see whether a result was luck.", "Aynı seed her zaman aynı sonucu verir. Bir sonucun şans eseri olup olmadığını görmek için başka bir sayı dene.";
     bot: "Bot", "Bot";
-    bot_hint: "How the simulated player picks items", "Simülasyondaki oyuncunun eşya seçme biçimi";
+    bot_hint: "How the simulated player picks and buys", "Simülasyondaki oyuncunun seçme ve satın alma biçimi";
     run: "Run the test", "Testi çalıştır";
     numbers: "Numbers", "Sayılar";
     numbers_hint: "Drag a number to try it. The file changes only when you save.", "Denemek için bir sayıyı sürükle. Dosya yalnızca kaydettiğinde değişir.";
@@ -73,6 +73,9 @@ texts! {
     general: "General", "Genel";
     items: "Items", "Eşyalar";
     weight: "how often offered", "gelme sıklığı";
+    price: "price", "fiyat";
+    tier: "tier", "kademe";
+    profile_uses: "This player always uses", "Bu oyuncu hep şunu kullanır:";
     from: "from", "başlangıç";
     locked: "Locked in the model file", "Model dosyasında kilitli";
     all_met: "Every target is met", "Bütün hedefler tutuyor";
@@ -80,6 +83,11 @@ texts! {
     unclear: "Too close to call", "Sonuç henüz belirsiz";
     no_targets: "No targets in this model", "Bu modelde hedef yok";
     testing: "Out testing…", "Teste gitti…";
+    drop_here: "Drop the model here", "Modeli buraya bırak";
+    drop_short: "Drop a .json", ".json bırak";
+    open_hint: "Drop a model here, or click to open one", "Modeli buraya bırak ya da tıklayıp seç";
+    drop_hint: "It opens at once and the king tests it.", "Hemen açılır ve kral teste gider.";
+    only_json: "Only .json models can be opened", "Yalnızca .json modelleri açılabilir";
     try_more_runs: "More runs would settle it.", "Daha fazla oyun sonucu netleştirir.";
     tab_results: "Results", "Sonuçlar";
     tab_items: "Item worth", "Eşya değeri";
@@ -114,6 +122,11 @@ texts! {
     taken: "Taken in", "Alınma";
     policies_hint: "If one strategy wins far more often than the others, players will find it too.", "Bir strateji diğerlerinden çok daha fazla kazanıyorsa oyuncular da onu bulur.";
     average: "average", "ortalama";
+    maxed_at: "maxed at", "dolduğu an";
+    never: "never", "hiç";
+    maxed_hint: "Maxed at: average over the runs that got there, and the share that never did.", "Dolduğu an: oraya ulaşan oyunların ortalaması ve hiç ulaşamayanların payı.";
+    profile_params: "Own params", "Kendi sayıları";
+    fixed_by_profile: "Fixed by the chosen player, so not tried:", "Seçili oyuncu tipi sabitlediği için denenmeyenler:";
     sensitivity_hint: "Nudges each number a little and shows how far the target moves.", "Her sayıyı biraz oynatır ve hedefin ne kadar değiştiğini gösterir.";
     target: "Target", "Hedef";
     automatic: "automatic", "otomatik";
@@ -132,6 +145,7 @@ texts! {
     ended: "Ended", "Bitiş";
     choices: "What happened", "Neler oldu";
     took: "took", "aldı:";
+    bought: "bought", "satın aldı:";
     instead_of: "over", "yerine:";
     stage: "stage", "aşama";
     lines: "Lines", "Çizgiler";
@@ -142,10 +156,12 @@ texts! {
     gacha: "Gacha drop", "Gacha";
     duel: "Turn-based duel", "Sıra tabanlı düello";
     idle: "Idle economy", "Idle ekonomi";
+    roguelite: "Roguelite upgrades", "Roguelite geliştirmeleri";
     survivor_about: "Enemy waves, upgrades to pick, a time to survive", "Düşman dalgaları, seçilen geliştirmeler, dayanılacak süre";
     gacha_about: "A chance per pull that grows until it is certain", "Her çekişte artan ve sonunda kesinleşen bir şans";
     duel_about: "Two fighters, hits and critical hits", "İki dövüşçü, vuruşlar ve kritik vuruşlar";
     idle_about: "Income, rising prices, a first prestige", "Gelir, artan fiyatlar, ilk prestij";
+    roguelite_about: "A shop between runs and five kinds of players", "Koşular arası mağaza ve beş oyuncu tipi";
     cancel: "Cancel", "Vazgeç";
     apply: "Apply", "Uygula";
     basics: "Basics", "Temel";
@@ -176,6 +192,7 @@ texts! {
     impact_on: "Effect of every item on", "Her eşyanın etkilediği:";
     problems: "To fix first", "Önce düzeltilecekler";
     try_unsaved: "Try it", "Dene";
+    shop_is_closed: "No rule opens the shop in this model, so nobody can buy anything. Add { \"op\": \"shop\" } to the actions of a rule.", "Bu modelde mağazayı hiçbir kural açmıyor, bu yüzden kimse bir şey satın alamaz. Bir kuralın eylemlerine { \"op\": \"shop\" } ekle.";
     file_changed: "The file was changed by another program and has been read again.", "Dosya başka bir program tarafından değiştirildi ve yeniden okundu.";
     file_broken: "The file was changed but cannot be read:", "Dosya değişti ama okunamıyor:";
     saved_backup: "Saved. The old version is kept as", "Kaydedildi. Eski sürümün adı:";

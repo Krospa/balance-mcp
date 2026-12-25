@@ -1,6 +1,6 @@
 //! The panel with a slider for every tunable number.
 
-use balance_mcp_core::Tunable;
+use balance_mcp_core::{FixedParam, Tunable};
 use eframe::egui::{self, DragValue, RichText, Slider, SliderClamping, Ui};
 
 use crate::app::{Action, App};
@@ -125,6 +125,10 @@ impl App {
             }
             response
         });
+        if let Some(own) = self.profile_value(path) {
+            let note = format!("{} {}", text.profile_uses, text.number(own));
+            ui.label(theme::hint(&note));
+        }
         if tunable.locked {
             response.response.on_disabled_hover_text(text.locked);
         }
@@ -147,15 +151,30 @@ fn names(text: &Text, place: &Place, unit: &str) -> (String, String) {
             readable(column),
         ),
         Place::Weight { item } => (readable(item), text.weight.into()),
-        Place::Effect { item, stat, mode } => {
-            let sign = match mode.as_str() {
-                "percent" => "+ × ",
-                "multiply" => "× ",
-                _ => "+ ",
-            };
-            (readable(item), format!("{sign}{}", readable(stat)))
-        }
+        Place::Effect { item, stat, mode } => (readable(item), effect(stat, mode)),
+        Place::Price { upgrade, tier } => (
+            readable(upgrade),
+            format!("{}, {} {tier}", text.price, text.tier),
+        ),
+        Place::TierEffect {
+            upgrade,
+            stat,
+            mode,
+            tier,
+        } => (
+            readable(upgrade),
+            format!("{} ({tier})", effect(stat, mode)),
+        ),
     }
+}
+
+fn effect(stat: &str, mode: &str) -> String {
+    let sign = match mode {
+        "percent" => "+ × ",
+        "multiply" => "× ",
+        _ => "+ ",
+    };
+    format!("{sign}{}", readable(stat))
 }
 
 /// `crit_synergy` as "crit synergy".
@@ -164,6 +183,32 @@ pub fn readable(id: &str) -> String {
 }
 
 impl App {
+    /// The value that the chosen policy uses instead of the param at `path`.
+    fn profile_value(&self, path: &str) -> Option<f64> {
+        let about = &self.document.about;
+        let policy = self.policy.as_ref().or(about.policies.first())?;
+        let Some(Place::Param { name }) = self.document.place(path) else {
+            return None;
+        };
+        about.overrides.get(policy)?.get(&name).copied()
+    }
+
+    /// Names the numbers that an analysis skipped because of the policy.
+    pub fn fixed_note(&self, ui: &mut Ui, fixed: &[FixedParam]) {
+        if fixed.is_empty() {
+            return;
+        }
+        let text = self.text();
+        let name =
+            |p: &FixedParam| format!("{} ({})", self.path_name(&p.path), text.number(p.value));
+        let names: Vec<String> = fixed.iter().map(name).collect();
+        ui.label(theme::hint(&format!(
+            "{} {}",
+            text.fixed_by_profile,
+            names.join(", ")
+        )));
+    }
+
     /// Readable name of a tunable, for lists outside its group.
     pub fn path_name(&self, path: &str) -> String {
         match self.document.place(path) {

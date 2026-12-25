@@ -46,7 +46,7 @@ async fn call(client: &Client, tool: &'static str, args: Value) -> Result<Value,
 fn sandbox() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
     let models = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models");
-    for name in ["survivor.json", "duel.json", "idle.json"] {
+    for name in ["survivor.json", "duel.json", "idle.json", "roguelite.json"] {
         fs::copy(Path::new(models).join(name), folder.path().join(name)).unwrap();
     }
     folder
@@ -147,6 +147,39 @@ async fn an_agent_can_ask_for_causes_and_fixes() {
 }
 
 #[tokio::test]
+async fn an_agent_sees_what_a_profile_fixes() {
+    let folder = sandbox();
+    let client = connect(folder.path(), true).await;
+    let model = json!({ "model": "roguelite.json", "runs": 200 });
+
+    let about = json!({ "model": "roguelite.json" });
+    let about = call(&client, "describe_model", about).await.unwrap();
+    assert_eq!(about["overrides"]["parry_addict"]["parry_rate"], 0.95);
+    let table = call(&client, "compare_policies", model.clone());
+    let table = table.await.unwrap();
+    let addict = &table["policies"]["parry_addict"];
+    assert_eq!(addict["overrides"]["parry_rate"], 0.95);
+    assert_eq!(addict["upgrades"]["armor"]["never_maxed"], 0.0);
+
+    let mut args = model;
+    args["policy"] = json!("parry_addict");
+    let report = call(&client, "run_sim", args.clone()).await.unwrap();
+    assert_eq!(report["overrides"]["parry_rate"], 0.95);
+    let changes = json!([{ "path": "/params/parry_rate", "value": 0.5 }]);
+    args["changes"] = changes.clone();
+    let effect = call(&client, "test_patch", args).await.unwrap();
+    assert_eq!(effect["metrics"]["runs"]["change"], 0.0);
+    let players = json!(["parry_addict", "armor_first", "bruiser"]);
+    assert_eq!(effect["fixed_by_profile"]["/params/parry_rate"], players);
+    let apply = json!({
+        "model": "roguelite.json", "changes": changes, "model_hash": effect["model_hash"]
+    });
+    let receipt = call(&client, "apply_patch", apply).await.unwrap();
+    assert_eq!(receipt["fixed_by_profile"]["/params/parry_rate"], players);
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
 async fn writing_is_off_by_default() {
     let folder = sandbox();
     let client = connect(folder.path(), false).await;
@@ -178,6 +211,7 @@ async fn mistakes_are_explained() {
     let result = call(&client, "validate_model", json!({ "model": "bad.json" }));
     let result = result.await.unwrap();
     assert_eq!(result["valid"], false);
+    assert_eq!(result["warnings"], json!([]));
     assert!(
         result["issues"][0]["message"]
             .as_str()
@@ -262,4 +296,23 @@ fn the_format_guide_example_is_valid_and_meets_its_targets() {
         "{:?}",
         report.targets
     );
+}
+
+#[tokio::test]
+async fn a_closed_shop_is_a_warning() {
+    let folder = sandbox();
+    let model = json!({
+        "schema_version": 1,
+        "clock": { "step": 1, "max_steps": 1, "timeout_outcome": "end" },
+        "state": { "gold": 5 },
+        "shop": { "blade": { "currency": "gold", "costs": [1] } },
+        "rules": []
+    });
+    fs::write(folder.path().join("closed.json"), model.to_string()).unwrap();
+    let client = connect(folder.path(), true).await;
+    let result = call(&client, "validate_model", json!({ "model": "closed.json" }));
+    let result = result.await.unwrap();
+    assert_eq!(result["valid"], true);
+    assert_eq!(result["issues"], json!([]));
+    assert_eq!(result["warnings"][0]["pointer"], "/shop");
 }

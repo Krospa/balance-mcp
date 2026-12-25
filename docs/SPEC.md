@@ -1,6 +1,6 @@
 # balance-mcp: Architecture Specification v2 (draft)
 
-Status: approved 2026-12-24. Milestones 1 to 4 are implemented.
+Status: approved 2026-12-24. Milestones 1 to 4 are implemented. Player profiles and the shop were added 2026-12-25.
 
 ## 1. What it is
 
@@ -13,7 +13,7 @@ balance-mcp is an open-source, engine-independent Monte Carlo simulator for game
 
 **Non-goals for 1.0**
 - Spatial simulation: movement, aiming, collision, pathfinding.
-- Modelling human skill. Bots follow simple policies, so results compare *versions of the numbers*; they do not predict real players' win rates.
+- Predicting human skill. A player profile can hold a skill, such as how often a parry succeeds, but that number comes from the designer, who estimates or measures it. Results compare *versions of the numbers* and *kinds of players as described*; they do not predict real players' win rates.
 - A visual rule editor.
 
 Games that depend on space or skill can still be modelled by abstracting them into a parameter, such as "average targets hit". The designer must estimate or measure that value.
@@ -24,7 +24,7 @@ Games that depend on space or skill can still be modelled by abstracting them in
 |---|---|---|
 | Hardcoded weapons, upgrades, enemies, waves | Declarative model: params, state, stats, rules, items, tables | "Any game" is impossible with a fixed wave-survival schema |
 | Combat rules unspecified | Rules live in the model file | Behaviour is visible, reviewable and patchable |
-| `DpsGreedy`, `SurvivalGreedy` in code | A policy maximises any expression | Works for gold, tempo or any other goal |
+| `DpsGreedy`, `SurvivalGreedy` in code | A policy maximises any expression, or is a player profile with its own params and buying strategy | Works for gold, tempo or any other goal, and shows which players get stuck |
 | Run seed = `base_seed + run_id` | Seed hashed from `(seed, run_id, stream)` | With addition, 50,000 runs at seeds 42 and 43 share 49,999 runs, so a "second seed" confirms nothing |
 | Item impact = runs with item minus runs without | Paired ablation: same seeds, item banned | The original measure is biased (section 6) |
 | PASS / FAIL | PASS / FAIL / INCONCLUSIVE with confidence intervals | Small samples near a limit otherwise flip at random |
@@ -56,8 +56,9 @@ A plain number is fixed. To make it tunable, write it as an object:
 | `state` | Values that change during a run |
 | `derived` | Expressions recomputed after every rule |
 | `items` | Upgrades, cards, gear: `weight`, `max_stacks`, `effects` |
+| `shop` | Upgrades bought tier by tier: `currency`, `costs`, `effects` with one total value per tier |
 | `rules` | Ordered list: `every`, `when`, `chance`, then `do` |
-| `policies` | How the bot chooses from an offer |
+| `policies` | Kinds of players: how the bot chooses from an offer, which params differ, and what it buys (section 3.6) |
 | `metrics` | What to measure: an expression with `last`, `max`, `min`, `sum` or `mean` |
 | `targets` | Design goals: an `outcome` share, or a `metric` with `stat` `mean`, `p50` or `p99/p50`, or `item_impact` on either |
 
@@ -116,7 +117,7 @@ A plain number is fixed. To make it tunable, write it as an object:
 
 ### 3.3 Semantics
 
-0. Names must exist before they are used. The order is `params`, `stats`, `state`, then `t` and tables, then `derived`; an entry sees only what is above it.
+0. Names must exist before they are used. The order is `params`, `stats`, `state`, then `t`, tables and shop levels, then `derived`; an entry sees only what is above it.
 1. Steps run from 1 to `max_steps`; `t = step_index * step`. Table rows cover `[from, next from)`, looked up at the start of the step.
 2. `every` counts steps, not time units. Rules run top to bottom. Later rules see earlier changes. `end` stops the run at once; derived values and metrics are still updated. An offer updates stats and derived values immediately.
 3. A stat is `(base + sum(flat)) * (1 + sum(percent)) * product(multiply)`. Stacks count once each.
@@ -144,6 +145,20 @@ This shows that the format can express these games. It says nothing about Rust p
 
 The original example data could not reach its target under the simplest single-target reading: wave 3 spawns 770 HP of enemies per second against at most 51 DPS. Hence `targets_hit` and defensive items here.
 
+### 3.6 Shop and player profiles
+
+With plain rules, an upgrade shop needs long nested `if`s for prices and a buy rule per upgrade and purchase, because tables are looked up only by time and nothing could say "buy the cheapest". `shop`, the rule action `shop` and `buy` replace them.
+
+1. An upgrade has a price per tier and, per effect, the total value at each tier. Its level is the read-only name `shop.<upgrade>`. Tier values join the stat formula of 3.3 as one flat, percent or multiply term.
+2. A visit repeats one decision: buy a tier, or leave. It ends when the player wants nothing it can pay for, so after at most as many purchases as there are tiers. A purchase needs `money >= price`.
+3. A buying strategy is a list of stages: `cheapest`, `focus` or `mix`. A stage ends when its goals are reached or nothing it wants is left; the next one starts within the same visit. `save` says whether the player waits for its target. A saving `mix` keeps what it drew, because drawing again on every visit would favour cheap upgrades.
+4. Policies without a strategy: `{}` draws evenly among affordable tiers. `maximize` buys the tier that raises its goal most and stops when none does.
+5. A profile's `params` replace the model's within their bounds. Locks stop patches, not the designer's own profiles. The model is compiled once more for each such profile, so params stay constants and a run pays nothing.
+6. A patch changes the model's param, never a profile's value. Reports name the profiles that a change misses. `sensitivity` and `suggest_patch` skip params that the chosen profile replaces and list them as fixed by profile.
+7. A shop that no rule opens is allowed, because a model may be half finished, but `validate`, `validate_model` and the desktop app warn about it. `suggest_patch` never makes the prices of an upgrade fall from tier to tier unless they already do.
+
+Nothing here knows what an upgrade or a skill means. "Armor" and "parry" are only names in a model.
+
 ## 4. Repository layout
 
 ```text
@@ -154,8 +169,8 @@ balance-mcp/
 │   ├── balance-mcp-files/    # library: reads and changes model files safely
 │   ├── balance-mcp/          # binary: CLI + MCP
 │   └── balance-mcp-gui/      # binary: desktop app
-│       └── src/ builder/ king/ views/ app document jobs liquid soft text theme
-├── models/                  # survivor, gacha, duel, idle (each with targets)
+│       └── src/ builder/ king/ views/ app document jobs liquid quips soft text theme
+├── models/                  # survivor, gacha, duel, idle, roguelite (each with targets)
 ├── schema/model.schema.json # generated; gives editors autocomplete
 ├── docs/                    # English first; Turkish introduction in docs/tr/
 └── README.md CONTRIBUTING.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE
@@ -172,7 +187,7 @@ Minimum Rust: 1.88 for core and CLI/MCP (`rmcp`), 1.95 for the GUI (`eframe`).
 
 ## 5. Engine
 
-- **Random streams.** Each run has separate streams for offers, policy choices and each `chance` rule. Changing one rule does not reshuffle the others, so before/after comparisons stay paired and need fewer runs.
+- **Random streams.** Each run has separate streams for offers, policy choices, purchases and each `chance` rule. Changing one rule does not reshuffle the others, so before/after comparisons stay paired and need fewer runs.
 - **Determinism.** Same model, seed, run count and balance-mcp version gives an identical report, whatever the thread count. Results are collected by run index before aggregation. Maths functions come from `libm`, not the platform, to keep operating systems consistent; CI compares a stored report on Linux, Windows and macOS.
 - **Hot loop.** No allocation, locks or string lookups per step. State is a flat `f64` slice, reused per thread.
 - **Speed.** Measured in milestone 1 on a 4-core cloud machine: 5,000 runs of the survivor model in about 0.1 s and 50,000 in about 0.8 s.
@@ -184,7 +199,7 @@ Minimum Rust: 1.88 for core and CLI/MCP (`rmcp`), 1.95 for the GUI (`eframe`).
 - **Targets.** `PASS` if the whole interval is inside the range, `FAIL` if it is fully outside, otherwise `INCONCLUSIVE` with a suggested run count.
 - **Item impact by paired ablation.** Replay the same seeds with the item banned and average the difference. This includes opportunity cost: what the bot takes instead.
 - **Sensitivity.** Nudge each tunable value by 5% of its bounds' width to both sides and rank by effect on a target.
-- **Policy comparison.** Play the model with every policy. Targets are judged for one policy, so they can pass while one strategy wins almost always and another never.
+- **Policy comparison.** Play the model with every policy, on the same luck. Shows outcomes, metrics, targets, replaced params, and per upgrade the mean time at which it was maxed with the share of runs that never got there. The mean covers only runs that did, so the two belong together. Targets are judged for one policy, so they can pass while one strategy wins almost always and another never.
 - **Patch search.** Try each number at five distances to both sides, refine the ones that work to the nearest working value, and combine up to three numbers if none works alone. Results are confirmed on a seed that the search did not use.
 - **Outliers.** Run IDs at both extremes of a metric, ready for `inspect_run`.
 
@@ -209,11 +224,11 @@ These numbers are from the sample as it was in milestone 1. The original measure
 |---|---|
 | `model_format` | Format guide with an example, for agents that write models |
 | `describe_model` | Tunable values with pointers, bounds and locks; metrics, policies, targets |
-| `validate_model` | Errors with a pointer and a suggested fix |
+| `validate_model` | Errors with a pointer and a suggested fix, and warnings |
 | `run_sim` | Compact report: outcomes, targets, violations, outliers |
 | `test_patch` | Before/after on paired seeds, in memory only |
 | `inspect_run` | Timeline of one run: choices, table changes, sampled state |
-| `compare_policies` | Every policy side by side |
+| `compare_policies` | Every policy or player profile side by side |
 | `item_impact` | Ablation table |
 | `sensitivity` | Which values move a target most |
 | `suggest_patch` | Bounded search for the smallest change that meets the targets |
@@ -248,7 +263,7 @@ balance-mcp init --template survivor          # start from a sample model
 balance-mcp validate model.json
 balance-mcp run model.json --runs 5000 --seed 42 --json
 balance-mcp diff old.json new.json            # paired comparison
-balance-mcp policies model.json               # every bot policy
+balance-mcp policies model.json               # every bot policy or player profile
 balance-mcp items model.json                  # item impact
 balance-mcp sensitivity model.json
 balance-mcp suggest model.json                # smallest patch that meets all targets
@@ -269,8 +284,9 @@ Each ends with `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -
 3. **Analysis and public release.** Item impact and targets on it, sensitivity, `suggest_patch`, `diff`, `init`, idle model, docs, prebuilt binaries.
 4. **Desktop GUI.** Live sliders, charts, item table, run inspector, file watching, English and Turkish.
    - *New model form*, for people who use neither AI nor JSON: numbers, stages, items and targets. Rules stay as the template has them.
-   - *Look:* a band of dark colours that flow into each other carries the verdict, the controls and the king in one pale ink. The window draws its own title bar with the menus in it, except on macOS. The verdict tints the colours, and they run faster during a test. A test keeps them dark enough for the words. Charts are made of small square dots, and everything below the band stays plain. Light under the pointer, pages, menus and dialogs come and go softly (`soft.rs`), and nine squares that fill in a random order stand for work in progress.
+   - *Look:* a band of dark colours that flow into each other carries the verdict, the controls and the king in one pale ink. The window draws its own title bar with the menus in it, except on macOS. The verdict tints the colours, and they run faster during a test. A test keeps them dark enough for the words. A `.json` dropped on the window opens, and the next of five palettes spreads over the band from where it fell; the app remembers it. The title bar sags into the band like a drop to show where; it grows when a file comes near, and a click on it opens the file dialog (`notch.rs`). Charts are made of small square dots, and everything below the band stays plain. Light under the pointer, pages, menus and dialogs come and go softly (`soft.rs`), and nine squares that fill in a random order stand for work in progress.
    - *King:* hand-made ASCII drawings, played from `king/frames.txt`. Leaves through a portal when a test starts and returns when it is done. Results never wait for the animation, and it can be switched off.
+   - *Quips:* a small line under the verdict tells what the king is up to (sharpening the sword, slaying monsters, collecting gold, levelling up, the boss), then comments on the result. The jokes live in `quips.rs`, in both languages. They never replace or delay the verdict, and never appear in the CLI, in MCP answers or in reports.
 
 **Code rules:** no `unsafe` or `unwrap` in library code; public items documented; files over about 350 lines are a prompt to split, not a hard limit; every bug fix gets a test.
 

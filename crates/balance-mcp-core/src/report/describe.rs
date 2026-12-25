@@ -1,3 +1,4 @@
+use indexmap::IndexMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -20,6 +21,15 @@ pub struct Description {
     pub time_unit: String,
     /// Bot policies. The first is the default.
     pub policies: Vec<String>,
+    /// Per policy, the params it replaces, with the value it uses. A patch to
+    /// such a param does not affect that policy.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub overrides: IndexMap<String, IndexMap<String, f64>>,
+    /// Upgrades in the shop.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub upgrades: Vec<String>,
     /// Ways a run can end.
     pub outcomes: Vec<String>,
     /// What is measured.
@@ -52,6 +62,12 @@ impl Description {
             max_time: f64::from(model.max_steps()) * model.step(),
             time_unit: model.time_unit().into(),
             policies: owned(&mut model.policies()),
+            overrides: model
+                .policies()
+                .map(|policy| (policy.to_owned(), model.overrides(policy)))
+                .filter(|(_, overrides)| !overrides.is_empty())
+                .collect(),
+            upgrades: owned(&mut model.upgrades()),
             outcomes: owned(&mut model.outcomes()),
             metrics: owned(&mut model.metrics()),
             targets: model.targets().iter().map(|t| summary(model, t)).collect(),

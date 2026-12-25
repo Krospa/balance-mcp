@@ -1,13 +1,15 @@
 //! Looks for the smallest patch that meets every target.
 
 mod grid;
+mod prices;
 
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use self::grid::Grid;
+use self::prices::Rising;
 use super::targets::miss;
-use super::{AnalysisError, Sample, Verdict, candidates};
+use super::{AnalysisError, FixedParam, Sample, Verdict, candidates};
 use crate::engine::{Budget, Limits, Settings, SimError};
 use crate::model::Model;
 use crate::patch::{Change, Patched, patch};
@@ -40,6 +42,11 @@ pub struct Suggestions {
     /// If nothing meets every target, the patch that comes nearest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closest: Option<Suggestion>,
+    /// Params that were skipped because the policy replaces them. Patching the
+    /// param cannot change this policy's results.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub fixed_by_profile: Vec<FixedParam>,
     /// `false` if time ran out before everything was tried.
     pub search_complete: bool,
 }
@@ -57,7 +64,8 @@ pub struct Suggestion {
 ///
 /// Only unlocked tunables with bounds are changed. `only` limits the search to
 /// these paths and everything below them. Fewer changes are preferred over
-/// smaller ones, and at most `max_changes` are made.
+/// smaller ones, and at most `max_changes` are made. If the prices of an upgrade
+/// never fall from one tier to the next, no suggestion makes them fall.
 ///
 /// # Errors
 /// Fails if the model is invalid, has no targets or nothing to tune, or if the
@@ -74,10 +82,8 @@ pub fn suggest_patch(
     if model.targets().is_empty() {
         return Err(AnalysisError::Request("the model has no targets".into()));
     }
-    let grids: Vec<Grid> = candidates(&model, only)?
-        .into_iter()
-        .filter_map(Grid::new)
-        .collect();
+    let found = candidates(&model, only, settings.policy.as_deref())?;
+    let grids: Vec<Grid> = found.free.into_iter().filter_map(Grid::new).collect();
     if grids.is_empty() {
         let message = "none of the matching numbers has bounds, so there is no range to search";
         return Err(AnalysisError::Request(message.into()));
@@ -93,6 +99,7 @@ pub fn suggest_patch(
         verdict: start.verdict(&model),
         suggestions: Vec::new(),
         closest: None,
+        fixed_by_profile: found.fixed,
         search_complete: true,
     };
     if out.verdict == Some(Verdict::Pass) {
@@ -100,6 +107,7 @@ pub fn suggest_patch(
     }
     let search = Search {
         text,
+        rising: Rising::all(&model, &grids),
         grids,
         quick: Settings {
             runs: settings.runs.min(QUICK_RUNS),
@@ -161,6 +169,8 @@ struct Explored {
 struct Search<'t> {
     text: &'t str,
     grids: Vec<Grid>,
+    /// Upgrades whose prices have to stay in order.
+    rising: Vec<Rising>,
     /// Settings for finding out where to look.
     quick: Settings,
     /// Settings for deciding whether a patch works.
@@ -191,7 +201,7 @@ impl Search<'_> {
                 }
                 for up in [false, true] {
                     let mut failed = None;
-                    for point in self.grids[grid].ladder(up) {
+                    for point in self.ladder(base, grid, up) {
                         let mut moves = base.clone();
                         moves.push(Move { grid, point });
                         let missed = match self.missed(&moves) {
@@ -258,7 +268,7 @@ impl Search<'_> {
             // The quick estimate was too optimistic; go further out.
             let Move { grid, point } = moves[last];
             let up = self.grids[grid].is_above(point);
-            let further = self.grids[grid].ladder(up);
+            let further = self.ladder(&moves[..last], grid, up);
             let mut works = false;
             for next in further
                 .into_iter()
@@ -295,6 +305,9 @@ impl Search<'_> {
                 Some(point) => moves[last].point = point,
                 None => break,
             }
+            if !self.is_allowed(&moves) {
+                break;
+            }
         }
         Ok(None)
     }
@@ -322,7 +335,43 @@ impl Search<'_> {
         Ok(())
     }
 
+    /// Points to try for one more number, up to the last one that is allowed.
+    fn ladder(&self, base: &[Move], grid: usize, up: bool) -> Vec<i64> {
+        let mut moves = base.to_vec();
+        moves.push(Move { grid, point: 0 });
+        let mut allowed = |point| {
+            if let Some(last) = moves.last_mut() {
+                last.point = point;
+            }
+            self.is_allowed(&moves)
+        };
+        let numbers = &self.grids[grid];
+        let mut end = numbers.end(up);
+        if !allowed(end) {
+            // Prices leave their order once and for all on the way to the bound.
+            let (mut good, mut bad) = (numbers.nearest_to_current(), end);
+            while (good - bad).abs() > 1 {
+                let middle = good + (bad - good) / 2;
+                if allowed(middle) {
+                    good = middle;
+                } else {
+                    bad = middle;
+                }
+            }
+            end = good;
+        }
+        numbers.ladder(up, end)
+    }
+
+    /// Whether a designer could want these numbers, whatever they do.
+    fn is_allowed(&self, moves: &[Move]) -> bool {
+        self.rising.iter().all(|r| r.holds(moves, &self.grids))
+    }
+
     fn works(&self, moves: &[Move]) -> Result<bool, AnalysisError> {
+        if !self.is_allowed(moves) {
+            return Ok(false);
+        }
         let model = self.patched(moves)?.after;
         match Sample::take(&model, &self.precise, &self.budget) {
             Ok(sample) => Ok(sample.verdict(&model) == Some(Verdict::Pass)),
@@ -331,9 +380,12 @@ impl Search<'_> {
         }
     }
 
-    /// Total miss of a patch by a quick estimate. Infinite if the patched model
-    /// cannot be simulated.
+    /// Total miss of a patch by a quick estimate. Infinite if the patch is not
+    /// allowed or the patched model cannot be simulated.
     fn missed(&self, moves: &[Move]) -> Result<f64, AnalysisError> {
+        if !self.is_allowed(moves) {
+            return Ok(f64::INFINITY);
+        }
         let model = self.patched(moves)?.after;
         match Sample::take(&model, &self.quick, &self.budget) {
             Ok(sample) => Ok(total_miss(&model, &sample)),

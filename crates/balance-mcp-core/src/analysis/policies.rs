@@ -5,7 +5,7 @@ use serde::Serialize;
 use super::{Sample, Verdict};
 use crate::engine::{Budget, Limits, Settings, SimError};
 use crate::model::Model;
-use crate::report::Report;
+use crate::report::{Report, UpgradeReport};
 
 /// The same model played by every policy.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -23,6 +23,10 @@ pub struct PolicyTable {
 /// How one policy did.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct PolicyResult {
+    /// Params that the policy replaces, with the value it uses.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub overrides: IndexMap<String, f64>,
     /// Overall verdict; `null` if the model has no targets.
     pub verdict: Option<Verdict>,
     /// Result of each target.
@@ -31,6 +35,10 @@ pub struct PolicyResult {
     pub outcomes: IndexMap<String, f64>,
     /// Mean of each metric.
     pub metrics: IndexMap<String, f64>,
+    /// When each upgrade reached its last tier.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(default)]
+    pub upgrades: IndexMap<String, UpgradeReport>,
 }
 
 /// A target's result under one policy.
@@ -69,6 +77,8 @@ pub fn compare_policies(
             (t.id, result)
         };
         let result = PolicyResult {
+            overrides: report.overrides,
+            upgrades: report.upgrades,
             verdict: report.verdict,
             targets: report.targets.into_iter().map(target).collect(),
             outcomes: report

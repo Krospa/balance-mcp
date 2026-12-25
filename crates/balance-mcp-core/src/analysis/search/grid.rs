@@ -58,10 +58,14 @@ impl Grid {
         self.value(point) > self.current
     }
 
+    /// The last point on one side.
+    pub fn end(&self, up: bool) -> i64 {
+        if up { self.last } else { self.first }
+    }
+
     /// Points away from the current value on one side, near ones first, up to
-    /// the bound.
-    pub fn ladder(&self, up: bool) -> Vec<i64> {
-        let end = if up { self.last } else { self.first };
+    /// `end`.
+    pub fn ladder(&self, up: bool, end: i64) -> Vec<i64> {
         let start = self.nearest_to_current();
         let mut points: Vec<i64> = [16, 8, 4, 2, 1]
             .iter()
@@ -116,19 +120,30 @@ mod tests {
     fn ladders_go_outward_to_the_bound() {
         let crit = grid(1.4, 1.05, 1.6);
         let values = |up| -> Vec<f64> {
-            let ladder = crit.ladder(up).into_iter();
+            let ladder = crit.ladder(up, crit.end(up)).into_iter();
             ladder.map(|p| crit.value(p)).collect()
         };
         assert_eq!(values(false), [1.38, 1.36, 1.32, 1.23, 1.05]);
         assert_eq!(values(true), [1.41, 1.42, 1.45, 1.5, 1.6]);
-        assert!(grid(1.6, 1.05, 1.6).ladder(true).is_empty());
+        let full = grid(1.6, 1.05, 1.6);
+        assert!(full.ladder(true, full.end(true)).is_empty());
+        // A nearer end moves the points closer together.
+        assert!(crit.ladder(false, 130).iter().all(|p| *p >= 130));
     }
 
     #[test]
     fn a_current_value_between_points_is_handled() {
         let g = grid(1.4049, 1.05, 1.6);
-        assert!(g.ladder(true).iter().all(|p| g.value(*p) > 1.4049));
-        assert!(g.ladder(false).iter().all(|p| g.value(*p) < 1.4049));
+        assert!(
+            g.ladder(true, g.end(true))
+                .iter()
+                .all(|p| g.value(*p) > 1.4049)
+        );
+        assert!(
+            g.ladder(false, g.end(false))
+                .iter()
+                .all(|p| g.value(*p) < 1.4049)
+        );
         assert_eq!(g.further(g.first), None);
     }
 }

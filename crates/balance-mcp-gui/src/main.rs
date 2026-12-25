@@ -7,6 +7,8 @@ mod builder;
 mod document;
 mod jobs;
 mod king;
+mod liquid;
+mod soft;
 mod stage;
 mod text;
 mod theme;

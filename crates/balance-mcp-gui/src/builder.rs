@@ -11,6 +11,7 @@ use eframe::egui::{self, RichText, Ui};
 use serde_json::{Map, Value};
 
 use crate::document::SAMPLES;
+use crate::soft;
 use crate::text::Text;
 use crate::theme;
 use crate::views::sample_name;
@@ -109,6 +110,7 @@ impl Builder {
         // Closing by a click beside it would lose the work, so only buttons do.
         theme::dialog(ctx, "builder").show(ctx, |ui| {
             let screen = ctx.content_rect().size();
+            ui.multiply_opacity(soft::fade(ctx, "form", self.draft.is_some()));
             match &mut self.draft {
                 None => {
                     ui.set_width(460.0);

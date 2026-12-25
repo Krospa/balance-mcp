@@ -34,9 +34,10 @@ impl App {
         ui.label(theme::hint(text.run_hint));
         let mut wanted = None;
         ui.horizontal(|ui| {
-            ui.label(text.run_number);
+            let label = ui.label(text.run_number);
             let last = self.prefs.runs.saturating_sub(1) as u64;
-            ui.add(eframe::egui::DragValue::new(&mut self.view.run).range(0..=last));
+            ui.add(eframe::egui::DragValue::new(&mut self.view.run).range(0..=last))
+                .labelled_by(label.id);
             if ui.add(theme::strong_button(text.show)).clicked() {
                 wanted = Some(self.view.run);
             }

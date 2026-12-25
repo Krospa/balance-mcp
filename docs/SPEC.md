@@ -154,7 +154,7 @@ balance-mcp/
 │   ├── balance-mcp-files/    # library: reads and changes model files safely
 │   ├── balance-mcp/          # binary: CLI + MCP
 │   └── balance-mcp-gui/      # binary: desktop app
-│       └── src/ builder/ king/ views/ app document jobs text theme
+│       └── src/ builder/ king/ views/ app document jobs liquid soft text theme
 ├── models/                  # survivor, gacha, duel, idle (each with targets)
 ├── schema/model.schema.json # generated; gives editors autocomplete
 ├── docs/                    # English first; Turkish introduction in docs/tr/
@@ -269,7 +269,7 @@ Each ends with `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -
 3. **Analysis and public release.** Item impact and targets on it, sensitivity, `suggest_patch`, `diff`, `init`, idle model, docs, prebuilt binaries.
 4. **Desktop GUI.** Live sliders, charts, item table, run inspector, file watching, English and Turkish.
    - *New model form*, for people who use neither AI nor JSON: numbers, stages, items and targets. Rules stay as the template has them.
-   - *Look:* a band in a deep shade of the portal's colour carries the verdict, the controls and the king in one pale ink. The window draws its own title bar with the menus in it, except on macOS. Charts are made of small square dots.
+   - *Look:* a band of dark colours that flow into each other carries the verdict, the controls and the king in one pale ink. The window draws its own title bar with the menus in it, except on macOS. The verdict tints the colours, and they run faster during a test. A test keeps them dark enough for the words. Charts are made of small square dots, and everything below the band stays plain. Light under the pointer, pages, menus and dialogs come and go softly (`soft.rs`), and nine squares that fill in a random order stand for work in progress.
    - *King:* hand-made ASCII drawings, played from `king/frames.txt`. Leaves through a portal when a test starts and returns when it is done. Results never wait for the animation, and it can be switched off.
 
 **Code rules:** no `unsafe` or `unwrap` in library code; public items documented; files over about 350 lines are a prompt to split, not a hard limit; every bug fix gets a test.

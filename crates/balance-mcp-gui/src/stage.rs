@@ -9,6 +9,8 @@ use balance_mcp_core::Verdict;
 
 use crate::app::App;
 use crate::king::{self, King, Scene};
+use crate::liquid::Mood;
+use crate::soft;
 use crate::theme;
 use crate::views::readable;
 
@@ -29,6 +31,7 @@ impl App {
             let width = ui.available_width();
             let (rect, _) =
                 ui.allocate_exact_size(vec2(width, self.scene_height(ui) + 18.0), Sense::hover());
+            self.background(ui, rect);
             let scene = self.scene_width(ui);
             let left = rect.with_max_x(rect.right() - scene);
             let left = left.shrink2(vec2(24.0, 0.0));
@@ -49,6 +52,20 @@ impl App {
             }
             ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| self.scene(ui));
         });
+    }
+
+    fn background(&mut self, ui: &Ui, rect: Rect) {
+        let mood = if self.is_testing() || self.king.is_leaving() {
+            Mood::Testing
+        } else {
+            Mood::Verdict(self.verdict())
+        };
+        if self.prefs.animate {
+            self.liquid.flow(ui.input(|i| i.time), mood);
+        } else {
+            self.liquid.stand(mood);
+        }
+        ui.painter().add(self.liquid.mesh(rect));
     }
 
     /// Height of a row of characters, twice their width. A whole number of pixels
@@ -82,10 +99,10 @@ impl App {
         });
         let time = ui.input(|i| i.time);
         let scene = if self.prefs.animate {
-            // Breathing has few frames, and fewer still behind another window.
+            // The colours flow slowly; behind another window they need even less.
             let wait = match (self.king.is_busy(), ui.input(|i| i.focused)) {
                 (true, _) => 25,
-                (false, true) => 100,
+                (false, true) => 40,
                 (false, false) => 250,
             };
             ui.ctx().request_repaint_after(Duration::from_millis(wait));
@@ -107,8 +124,12 @@ impl App {
             (_, Some(Verdict::Fail)) => text.not_met,
             (_, Some(Verdict::Inconclusive)) => text.unclear,
         };
+        let shown = soft::fade(ui.ctx(), "verdict", words);
         let words = RichText::new(words).text_style(egui::TextStyle::Heading);
-        ui.label(words.size(44.0));
+        ui.scope(|ui| {
+            ui.multiply_opacity(shown);
+            ui.label(words.size(44.0));
+        });
         let details = self.now.as_ref().map(|measured| {
             let report = &measured.report;
             let missed = report.targets.iter().filter(|t| t.verdict == Verdict::Fail);

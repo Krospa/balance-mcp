@@ -95,13 +95,14 @@ impl App {
         let response = ui.horizontal(|ui| {
             ui.set_min_height(ui.spacing().interact_size.y);
             let color = if changed { theme::PORTAL } else { theme::BONE };
-            theme::column_label(ui, 122.0, RichText::new(label).color(color));
+            let name = theme::column_label(ui, 122.0, RichText::new(label).color(color));
             let inner = ui.add_enabled_ui(!tunable.locked, |ui| {
                 let Some([low, high]) = tunable.bounds else {
-                    return ui.add(field(text, &mut value));
+                    return ui.add(field(text, &mut value)).labelled_by(name.id);
                 };
                 let input = field(text, &mut value).range(low..=high);
                 let number = ui.add_sized([VALUE, ui.spacing().interact_size.y], input);
+                let number = number.labelled_by(name.id);
                 // The same room with and without a change, or the slider would
                 // move away under the pointer.
                 let room = ui.available_width() - SAVED - ui.spacing().item_spacing.x;

@@ -1,5 +1,5 @@
-//! Colours and type. The king stands on a band in a deep shade of the portal's
-//! colour, drawn in one pale ink. Below it lies quiet slate, and everything that is measured is
+//! Colours and type. The king stands on a band of flowing dark colours, drawn in
+//! one pale ink. Below it lies quiet slate, and everything that is measured is
 //! made of dots.
 
 use eframe::egui::{
@@ -25,7 +25,7 @@ pub const BONE: Color32 = Color32::from_rgb(236, 238, 232);
 pub const ASH: Color32 = Color32::from_rgb(170, 179, 174);
 /// The title bar, a shade darker than the band below it.
 pub const BAR: Color32 = Color32::from_rgb(13, 39, 35);
-/// The band that the king stands on.
+/// Behind the king's icon, and the shade that the pale inks are mixed from.
 pub const BAND: Color32 = Color32::from_rgb(21, 72, 65);
 pub const GROUND: Color32 = Color32::from_rgb(88, 130, 122);
 pub const CLOSE: Color32 = Color32::from_rgb(196, 43, 28);
@@ -99,12 +99,13 @@ pub fn apply(ctx: &egui::Context) {
         visuals.slider_trailing_fill = true;
         visuals.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: 0.4 };
         let corner = CornerRadius::same(2);
+        // The light under the pointer is `soft::Light`, so nothing changes at once.
         let widgets = &mut visuals.widgets;
         for (state, fill, text, border) in [
             (&mut widgets.noninteractive, PANEL, BONE, LINE),
             (&mut widgets.inactive, RAISED, BONE, RAISED),
-            (&mut widgets.hovered, HOVERED, Color32::WHITE, HOVERED),
-            (&mut widgets.active, HOVERED, Color32::WHITE, HOVERED),
+            (&mut widgets.hovered, RAISED, BONE, RAISED),
+            (&mut widgets.active, RAISED, BONE, RAISED),
             (&mut widgets.open, HOVERED, BONE, HOVERED),
         ] {
             state.bg_fill = fill;
@@ -116,25 +117,26 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Gives fields and buttons on the band a lighter shade of it.
+/// Makes fields and buttons on the band a little lighter than it.
 pub fn on_band(ui: &mut egui::Ui) {
-    shades(ui, [0.12, 0.2, 0.26], BAND);
+    shades(ui, 0.12);
 }
 
 /// Menus on the title bar show a background only when they are used.
 pub fn on_bar(ui: &mut egui::Ui) {
-    shades(ui, [0.0, 0.14, 0.2], BAR);
+    shades(ui, 0.0);
 }
 
-fn shades(ui: &mut egui::Ui, [rest, hovered, active]: [f32; 3], base: Color32) {
+fn shades(ui: &mut egui::Ui, part: f32) {
     let widgets = &mut ui.visuals_mut().widgets;
-    for (state, part) in [
-        (&mut widgets.inactive, rest),
-        (&mut widgets.hovered, hovered),
-        (&mut widgets.active, active),
-        (&mut widgets.open, hovered),
+    for state in [
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
     ] {
-        let fill = base.lerp_to_gamma(BONE, part);
+        // See-through, because what is behind them changes.
+        let fill = BONE.gamma_multiply(part);
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
         state.bg_stroke = Stroke::NONE;
@@ -177,13 +179,18 @@ pub fn dialog(ctx: &egui::Context, name: &str) -> egui::Modal {
 }
 
 /// A label of a fixed width, so that the fields after it form a column.
-pub fn column_label(ui: &mut egui::Ui, width: f32, text: impl Into<egui::WidgetText>) {
+pub fn column_label(
+    ui: &mut egui::Ui,
+    width: f32,
+    text: impl Into<egui::WidgetText>,
+) -> egui::Response {
     let size = egui::vec2(width, ui.spacing().interact_size.y);
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     ui.allocate_ui_with_layout(size, layout, |ui| {
         ui.set_min_width(width);
-        ui.add(egui::Label::new(text).truncate());
-    });
+        ui.add(egui::Label::new(text).truncate())
+    })
+    .inner
 }
 
 pub fn hint(text: &str) -> RichText {
@@ -207,7 +214,7 @@ pub fn tab(ui: &mut egui::Ui, chosen: bool, label: &str) -> egui::Response {
     let color = if chosen { BONE } else { ASH };
     let words = RichText::new(label).size(15.0).color(color);
     let response = ui.add(egui::Button::new(words).frame(false));
-    if chosen || response.has_focus() {
+    if response.has_focus() {
         let line = response.rect.with_min_y(response.rect.bottom() - 3.0);
         ui.painter().rect_filled(line, 0, PORTAL);
     }

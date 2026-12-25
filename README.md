@@ -16,14 +16,24 @@ Use it in a desktop app, from an AI agent, or on the command line. All three run
 
 ## Quick start
 
-You need [Rust](https://rustup.rs) 1.88 or newer, or 1.95 for the desktop app.
+Download the file for your system from the [latest release](https://github.com/Krospa/balance-mcp/releases/latest) and unpack it. Nothing needs to be installed.
+
+| System | File ends with |
+|---|---|
+| Windows | `x86_64-pc-windows-msvc.zip` |
+| macOS, Apple silicon | `aarch64-apple-darwin.tar.gz` |
+| macOS, Intel | `x86_64-apple-darwin.tar.gz` |
+| Linux | `x86_64-unknown-linux-musl.tar.gz` |
+
+`balance-mcp-gui` is the desktop app and `balance-mcp` is the command. On Linux the app needs glibc 2.39 or newer, such as Ubuntu 24.04; the command runs anywhere.
+
+The programs are not signed, so Windows and macOS warn about them the first time. On Windows, choose *More info › Run anyway*. On macOS, run `xattr -dr com.apple.quarantine .` in the unpacked folder. `SHA256SUMS` lets you check a download.
+
+Try the command in the unpacked folder:
 
 ```bash
-cargo build --release -p balance-mcp
-./target/release/balance-mcp run models/survivor.json
+./balance-mcp run models/survivor.json
 ```
-
-On Windows the program is `target\release\balance-mcp.exe`.
 
 ```text
 5000 runs, seed 42, policy random, model 2d44a9026237d88d
@@ -36,16 +46,12 @@ Targets
 The sample fails one target on purpose: lucky builds are too much stronger than typical ones. Weakening the critical hit item alone makes the game too hard. Ask for a fix that keeps every target:
 
 ```bash
-./target/release/balance-mcp suggest models/survivor.json --only /items
+./balance-mcp suggest models/survivor.json --only /items
 ```
 
 ## Use the desktop app
 
-No AI and no JSON needed:
-
-```bash
-cargo run --release -p balance-mcp-gui
-```
+No AI and no JSON needed. Open `balance-mcp-gui`:
 
 - **Make a model.** *File › New model…* starts from a template. Fill in the numbers, stages, items and targets in a form. *Edit › Model contents…* changes an open model the same way.
 - **Try numbers.** Drag a slider and see each target move at once, next to the saved version. The file changes only when you save, and saving over it leaves a backup.
@@ -140,10 +146,21 @@ balance-mcp schema                           # JSON Schema of model files
 
 `run` and `diff` exit with 0 if all targets pass, 1 if one fails, 2 for invalid input and 3 if more runs are needed to tell. `diff` judges the new version. You can use them in CI to catch balance regressions.
 
+## Build from source
+
+You need [Rust](https://rustup.rs) 1.88 or newer, or 1.95 for the desktop app.
+
+```bash
+cargo build --release -p balance-mcp        # the command, in target/release
+cargo run --release -p balance-mcp-gui      # the desktop app
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for tests and pull requests.
+
 ## What it cannot tell you
 
 Bots are not players. Results compare versions of your numbers; they do not predict real win rates. Movement, aim and skill are not simulated, so stand in for them with a parameter, such as "average targets hit".
 
 ## Licence
 
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The desktop app includes the [Google Sans](https://github.com/googlefonts/googlesans) font under the [SIL Open Font License](crates/balance-mcp-gui/fonts/OFL.txt).
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The desktop app includes the [Google Sans](https://github.com/googlefonts/googlesans) font under the [SIL Open Font License](crates/balance-mcp-gui/fonts/OFL.txt). The licences of the libraries in the programs are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

@@ -12,8 +12,8 @@ publish = false
 workspace = true
 
 [dependencies]
-balance-mcp-core = { version = "0.1.0", path = "../balance-mcp-core" }
-balance-mcp-files = { version = "0.1.0", path = "../balance-mcp-files" }
+balance-mcp-core = { version = "0.5.0", path = "../balance-mcp-core" }
+balance-mcp-files = { version = "0.5.0", path = "../balance-mcp-files" }
 anyhow = "1.0.105"
 # OpenGL instead of the default wgpu: far fewer dependencies, a smaller program.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "persistence", "system_fonts", "wayland", "x11"] }

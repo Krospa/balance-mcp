@@ -437,7 +437,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "balance-mcp"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "balance-mcp-core",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "balance-mcp-core"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "indexmap",
  "libm",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "balance-mcp-files"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "balance-mcp-core",
@@ -479,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "balance-mcp-gui"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "balance-mcp-core",

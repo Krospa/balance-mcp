@@ -95,7 +95,9 @@ fn roguelite_players_differ_as_described() {
 /// numbers and say so in the changelog.
 #[test]
 fn survivor_results_are_the_same_everywhere() {
-    let report = report("survivor", 2_000);
+    let mut report = report("survivor", 2_000);
+    // A new release must not look like a change in results.
+    report.version = "any";
     let json = serde_json::to_string(&report).unwrap();
     assert_eq!(json, include_str!("survivor_seed42_2000.json").trim_end());
     assert!(json.len() < 2_048, "{} bytes", json.len());

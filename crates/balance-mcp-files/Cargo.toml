@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
-balance-mcp-core = { version = "0.1.0", path = "../balance-mcp-core" }
+balance-mcp-core = { version = "0.5.0", path = "../balance-mcp-core" }
 
 [dev-dependencies]
 tempfile = "3.27.0"
